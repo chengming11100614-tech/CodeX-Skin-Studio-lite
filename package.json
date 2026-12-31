@@ -1,0 +1,24 @@
+{
+  "name": "codex-skin-studio-lite",
+  "version": "0.1.0",
+  "description": "A lightweight static wallpaper + auto color theme for the Codex desktop app on Windows. No video playback, no scene runtime, no manager window.",
+  "type": "module",
+  "bin": {
+    "codex-skin-lite": "bin/codex-skin-lite.mjs"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "license": "MIT",
+  "scripts": {
+    "start": "node bin/codex-skin-lite.mjs",
+    "status": "node bin/codex-skin-lite.mjs status"
+  },
+  "keywords": [
+    "codex",
+    "wallpaper",
+    "theme",
+    "codex-skin",
+    "windows"
+  ]
+}
