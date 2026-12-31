@@ -7,6 +7,7 @@ import { findCodex } from './paths.mjs';
 import { dataPath, ensureDataDir } from './state.mjs';
 
 const LAUNCHER = fileURLToPath(new URL('./launcher.mjs', import.meta.url));
+const CLI = fileURLToPath(new URL('../bin/codex-skin-lite.mjs', import.meta.url));
 
 function psQuote(value) {
   return `'${String(value).replace(/'/g, "''")}'`;
@@ -36,6 +37,14 @@ function desktopDirs() {
   return dirs;
 }
 
+function writePickerCmd() {
+  ensureDataDir();
+  const cmd = dataPath('pick.cmd');
+  // Keep batch files ASCII: cmd.exe decodes .cmd with the OEM code page, not UTF-8.
+  writeFileSync(cmd, `@echo off\r\ntitle Codex Wallpaper Picker\r\n"${process.execPath}" "${CLI}" pick\r\n`);
+  return cmd;
+}
+
 function writeVbs(port) {
   ensureDataDir();
   const vbs = dataPath('launch.vbs');
@@ -57,19 +66,25 @@ export function install({ port = 9335 } = {}) {
   const backup = `${lnk}.codex-lite-backup`;
   if (existsSync(lnk) && !existsSync(backup)) cpSync(lnk, backup);
   makeShortcut(lnk, 'wscript.exe', `"${vbs}"`, `${codex.exe},0`, ROOT, 'Codex (CodeX-Skin-Studio-lite)');
-  return { lnk, backup, vbs, codex };
+  const pickCmd = writePickerCmd();
+  const pickerLnk = join(desktop, 'Codex 换壁纸.lnk');
+  makeShortcut(pickerLnk, 'cmd.exe', `/c ""${pickCmd}""`, `${codex.exe},0`, ROOT, 'Codex 换壁纸（从 Wallpaper Engine 已下载壁纸里选帧）');
+  return { lnk, backup, vbs, codex, pickCmd, pickerLnk };
 }
 
 export function uninstall({ purge = false } = {}) {
   const dirs = desktopDirs();
   const lnk = dirs.length ? join(dirs[0], 'Codex.lnk') : null;
   const backup = lnk ? `${lnk}.codex-lite-backup` : null;
+  let restored = false;
   if (lnk && backup && existsSync(backup)) {
     rmSync(lnk, { force: true });
     renameSync(backup, lnk);
+    restored = true;
   } else if (lnk && existsSync(lnk)) {
     unlinkSync(lnk);
   }
+  if (dirs.length) rmSync(join(dirs[0], 'Codex 换壁纸.lnk'), { force: true });
   const lock = dataPath('agent.lock');
   if (existsSync(lock)) {
     const pid = Number(readFileSync(lock, 'utf8').trim());
@@ -77,7 +92,7 @@ export function uninstall({ purge = false } = {}) {
     rmSync(lock, { force: true });
   }
   if (purge && existsSync(DATA_DIR)) rmSync(DATA_DIR, { recursive: true, force: true });
-  return { restored: Boolean(backup && existsSync(backup) === false && lnk), purged: purge };
+  return { restored, purged: purge };
 }
 
 export function info() {
@@ -90,5 +105,6 @@ export function info() {
     desktop,
     shortcut: desktop ? join(desktop, 'Codex.lnk') : null,
     shortcutBackup: desktop ? join(desktop, 'Codex.lnk.codex-lite-backup') : null,
+    pickerShortcut: desktop ? join(desktop, 'Codex 换壁纸.lnk') : null,
   };
 }

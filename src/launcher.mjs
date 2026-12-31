@@ -28,7 +28,8 @@ function stopCodex() {
 }
 
 function startAgent(port) {
-  const child = spawn(process.execPath, [AGENT, '--port', String(port), '--idle', '120'], {
+  // Keep the resident helper tiny; the whole lite agent is a single Node process (~45 MB RSS).
+  const child = spawn(process.execPath, ['--max-old-space-size=64', AGENT, '--port', String(port), '--idle', '120'], {
     detached: true, stdio: 'ignore', windowsHide: true, cwd: process.cwd(),
   });
   child.unref();

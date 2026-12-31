@@ -1,0 +1,37 @@
+import { applyCss, portOpen } from './cdp.mjs';
+import { applyNativeTheme } from './codex-config.mjs';
+import { buildCss } from './css.mjs';
+import { setWallpaper } from './frame.mjs';
+import { analyze } from './palette.mjs';
+import { DEFAULTS, loadState, saveState } from './state.mjs';
+
+/**
+ * Extract/convert the source into the lite wallpaper, derive the palette,
+ * write Codex's native theme, and refresh the running window when possible.
+ */
+export async function applyWallpaper(input, options = {}) {
+  const state = { ...DEFAULTS, ...(loadState() || {}) };
+  const frame = setWallpaper(input, { at: options.at === undefined ? 3 : Number(options.at) });
+  const palette = analyze(frame.image, { mode: options.mode || 'auto' });
+  Object.assign(state, {
+    source: frame.source,
+    at: frame.at,
+    mode: palette.mode,
+    palette,
+    glass: options.glass === undefined ? state.glass : Number(options.glass),
+    blur: options.blur === undefined ? state.blur : Number(options.blur),
+    scrim: options.scrim === undefined ? state.scrim : Number(options.scrim),
+    port: options.port === undefined ? state.port : Number(options.port),
+    updatedAt: new Date().toISOString(),
+  });
+  saveState(state);
+  const native = applyNativeTheme(palette);
+  let injected = false;
+  let title = '';
+  if (await portOpen(state.port)) {
+    const result = await applyCss(state.port, buildCss(state));
+    injected = result.applied;
+    title = result.title || '';
+  }
+  return { state, frame, palette, native, injected, title };
+}

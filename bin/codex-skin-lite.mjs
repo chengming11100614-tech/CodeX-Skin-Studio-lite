@@ -2,13 +2,12 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { applyWallpaper } from '../src/apply.mjs';
 import { applyCss, portOpen } from '../src/cdp.mjs';
 import { applyNativeTheme } from '../src/codex-config.mjs';
 import { buildCss } from '../src/css.mjs';
-import { setWallpaper } from '../src/frame.mjs';
 import { info, install, uninstall } from '../src/install.mjs';
-import { analyze } from '../src/palette.mjs';
-import { DEFAULTS, loadState, saveState } from '../src/state.mjs';
+import { loadState, saveState } from '../src/state.mjs';
 
 function parse(argv) {
   const positional = [];
@@ -39,6 +38,7 @@ async function main() {
   codex-skin-lite launch [--port 9335] [--no-restart]
   codex-skin-lite tune   [--glass 0.07] [--blur 0] [--scrim 0.38] [--mode light|dark]
   codex-skin-lite apply  [--port 9335]
+  codex-skin-lite pick   [--no-open] [--port 0]
   codex-skin-lite status
   codex-skin-lite install [--port 9335]
   codex-skin-lite uninstall [--purge]
@@ -49,35 +49,22 @@ async function main() {
   if (command === 'set') {
     const input = positional[1];
     if (!input) throw new Error('用法：set <图片或视频> [--at 秒]');
-    const state = { ...DEFAULTS, ...(loadState() || {}) };
-    const frame = setWallpaper(input, { at: num(options.at, 3) });
-    const palette = analyze(frame.image, { mode: options.mode || 'auto' });
-    Object.assign(state, {
-      source: frame.source,
-      at: frame.at,
-      mode: palette.mode,
-      palette,
-      glass: num(options.glass, state.glass),
-      blur: num(options.blur, state.blur),
-      scrim: num(options.scrim, state.scrim),
-      port: num(options.port, state.port),
-      updatedAt: new Date().toISOString(),
+    const result = await applyWallpaper(input, {
+      at: options.at,
+      mode: options.mode || 'auto',
+      glass: options.glass,
+      blur: options.blur,
+      scrim: options.scrim,
+      port: options.port,
     });
-    saveState(state);
-    const native = applyNativeTheme(palette);
-    let injected = '未运行带调试端口的 Codex';
-    if (await portOpen(state.port)) {
-      const result = await applyCss(state.port, buildCss(state));
-      injected = result.applied ? `已注入《${result.title}》` : '找到端口但未找到主窗口';
-    }
     console.log(JSON.stringify({
-      wallpaper: frame.source,
-      frameAt: frame.at,
-      mode: palette.mode,
-      palette: { accent: palette.accent, surface: palette.surface, ink: palette.ink },
-      glass: state.glass, blur: state.blur, scrim: state.scrim,
-      nativeTheme: native.configPath,
-      injected,
+      wallpaper: result.frame.source,
+      frameAt: result.frame.at,
+      mode: result.palette.mode,
+      palette: { accent: result.palette.accent, surface: result.palette.surface, ink: result.palette.ink },
+      glass: result.state.glass, blur: result.state.blur, scrim: result.state.scrim,
+      nativeTheme: result.native.configPath,
+      injected: result.injected ? `已注入《${result.title}》` : '未运行带调试端口的 Codex',
       hint: '原生配色需要重启 Codex 后生效；重启后运行 launch（或点桌面 Codex 图标）。',
     }, null, 2));
     return;
@@ -124,14 +111,25 @@ async function main() {
     return;
   }
 
+  if (command === 'pick') {
+    const { startPicker } = await import('../src/picker.mjs');
+    const pickerArgs = [];
+    if (options['no-open']) pickerArgs.push('--no-open');
+    if (options.port !== undefined) pickerArgs.push('--port', String(options.port));
+    if (options.timeout !== undefined) pickerArgs.push('--timeout', String(options.timeout));
+    await startPicker(pickerArgs);
+    return;
+  }
+
   if (command === 'install') {
     const result = install({ port: num(options.port, 9335) });
     console.log(JSON.stringify({
       shortcut: result.lnk,
       shortcutBackup: result.backup,
+      pickerShortcut: result.pickerLnk,
       launcher: result.vbs,
       icon: result.codex.exe,
-      note: '桌面的 Codex 图标现在会以带壁纸模式启动 Codex；原快捷方式已备份。官方开始菜单入口仍是纯原生启动。',
+      note: '桌面的 Codex 图标现在会以带壁纸模式启动 Codex（原快捷方式已备份）；新增“Codex 换壁纸”图标用于从已下载的 Wallpaper Engine 壁纸里选帧。官方开始菜单入口仍是纯原生启动。',
     }, null, 2));
     return;
   }

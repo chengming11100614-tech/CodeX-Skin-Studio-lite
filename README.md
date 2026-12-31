@@ -24,7 +24,9 @@
 - **背景不糊**：不使用 `backdrop-filter` 毛玻璃。壁纸保持清晰，只叠一层可调的压暗/提亮遮罩，白字（深色主题）或黑字（浅色主题）自然清晰。
 - **自动配色**：从图片取平均色与主色，生成 `accent / surface / ink / contrast`，写入 Codex 自己的 `config.toml` 的 `[desktop]` 主题字段。**即使你用官方入口启动 Codex，这套配色也会生效**。
 - **没有额外图标**：`install` 会把桌面的 `Codex.lnk` 改成指向一个隐藏启动脚本（图标、名称不变），点击它就直接进入带壁纸的 Codex。原快捷方式会备份。
-- **用完即走**：没有常驻管理器；关闭带壁纸的 Codex，代理会自动退出，调试端口随之消失。
+- **壁纸选择器**：桌面新增“Codex 换壁纸”。它直接列出你**已下载的 Wallpaper Engine 壁纸**（workshop + 本地项目），视频类用滑块逐帧挑选；场景/网页类使用项目预览图。不启动 Wallpaper Engine。
+- **省内存**：常驻只有一个很小的 Node 代理（实测约 45–50 MB 工作集）；没有视频/场景渲染器，也没有管理器窗口。ffmpeg/ffprobe 只在换壁纸时短暂运行。
+- **用完即走**：关闭带壁纸的 Codex，代理会自动退出，调试端口随之消失。
 - **可调**：玻璃底色、模糊（默认 0）、遮罩强度、深浅模式都可以用一条命令调整。
 
 ## 要求
@@ -64,6 +66,34 @@ node bin/codex-skin-lite.mjs install
 
 **原生配色需要重启 Codex 才会读取**；通过 `install` 后的桌面图标启动会自动带上调试端口并应用壁纸。
 
+## 换壁纸：用“Codex 换壁纸”
+
+`install` 会在桌面创建 **Codex 换壁纸**。双击它会打开一个本地选择器（默认浏览器），列出你**已下载的 Wallpaper Engine 壁纸**：
+
+- 列表来自 Steam 库的 `steamapps\workshop\content\431960` 和 Wallpaper Engine 的 `projects` 目录，读取每个项目的 `project.json`（标题、类型、预览图）。
+- 顶部搜索框按标题过滤。
+- **视频类**：右侧出现时长和“选择帧”滑块（秒）。拖动即可实时预览这一帧，点击“应用为 Codex 壁纸”后就固定在这一帧。
+- **场景 / 网页类**：没有可逐帧截取的视频文件。lite 不渲染场景，直接使用项目自带的预览图（`preview.gif/jpg/png`）作为静态壁纸。
+- 应用后：图片保存，原生配色写入 `config.toml`。如果 Codex 正以带壁纸模式运行，画面立即更新；原生配色在下次启动 Codex 时生效。
+- **不需要启动 Wallpaper Engine**；选择器只读取硬盘上的项目文件。视频帧由 ffmpeg 抽取。
+
+如果列表为空：确认 Wallpaper Engine 已下载壁纸；或用环境变量 `WALLPAPER_ENGINE_DIR` 指向 WE 安装目录（例如 `D:\steam\...\common\wallpaper_engine`）。
+
+选择器页面底部有“关闭选择器”按钮；关闭后本地 Node 服务会立即退出。页面只监听 `127.0.0.1` 的随机端口，并带有一次性令牌。
+
+也可以直接运行：
+
+```powershell
+node bin/codex-skin-lite.mjs pick
+```
+
+## 内存占用
+
+- **常驻**：只有一个 Agent 进程（带壁纸的 Codex 运行时存在）。启动参数含 `--max-old-space-size=64`；本机实测 Windows 工作集约 **45–50 MB**，私有内存约 57 MB。Codex 退出后，端口关闭 120 秒内自动退出。
+- **换壁纸时**：短暂运行 ffmpeg/ffprobe 和选择器 Node 服务；选择器页面在浏览器中打开，浏览器标签的内存由浏览器自身管理，不属于 lite 常驻。
+- **没有**：视频播放器、WebWallGL/场景渲染器、WPF 管理器、托盘程序、自动轮播服务。
+- Codex 自身的进程和内存不算在 lite 内。完整版 Skin Studio 的渲染器+管理器通常按 GB 计。
+
 ## 常用命令
 
 ```powershell
@@ -73,6 +103,7 @@ node bin/codex-skin-lite.mjs set <图片|视频> [--at 5] [--mode auto|light|dar
 node bin/codex-skin-lite.mjs tune [--glass 0.07] [--blur 0] [--scrim 0.38] [--mode light|dark]
 node bin/codex-skin-lite.mjs launch [--port 9335] [--no-restart]
 node bin/codex-skin-lite.mjs apply  [--port 9335]
+node bin/codex-skin-lite.mjs pick   [--no-open] [--port 0]
 node bin/codex-skin-lite.mjs status
 node bin/codex-skin-lite.mjs install   [--port 9335]
 node bin/codex-skin-lite.mjs uninstall [--purge]
@@ -127,6 +158,9 @@ Codex 没有 DSH 那样的插件扩展点。要把图片放到 Web 渲染层背�
 
 - 仅 Windows + Microsoft Store 版 Codex；不适用于 Codex CLI、网页版。
 - 只支持静态图片，不播放视频、不渲染 Wallpaper Engine 的 Scene。要动态效果请用完整版 Skin Studio。
+- 场景/网页类壁纸只能用项目预览图，不能像视频那样任意选帧。
+- “Codex 换壁纸”是本地网页选择器（默认浏览器打开），不是原生窗口；它的 Node 服务只在选择时运行。
+- 选择器与截帧依赖 `ffmpeg` / `ffprobe`（两者随常见 ffmpeg 发行包一起提供）。
 - Codex 的浏览器面板（内嵌网页）保持自身不透明背景，不参与壁纸。
 - Codex 更新可能改变 DOM 类名/结构；本项目用 `[class*="backing-"]`、`[class*="footer-"][class*="shiftWithTranscript"]` 等宽松选择器，但极端情况下可能需要更新 `src/css.mjs`。
 - 原生配色字段依赖 `config.toml`；如果 Codex 未来改了设置存储位置，需要同步调整 `src/codex-config.mjs`。

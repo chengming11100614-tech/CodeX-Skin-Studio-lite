@@ -23,7 +23,9 @@ This is an extremely small derivative of [Codex Skin Studio](https://github.com/
 - **No frosted glass by default**: the wallpaper stays sharp, a scrim darkens it in dark mode, and native white text stays readable. Glass tint and blur are still tunable.
 - Derive accent/surface/ink from the image and write them into `%USERPROFILE%\.codex\config.toml` under `[desktop]` (`appearanceTheme`, `appearanceLightChromeTheme`, `appearanceDarkChromeTheme`). The official Start Menu entry also gets this palette.
 - The desktop `Codex` shortcut is rewritten to invoke the official `ChatGPT.exe` with a local debugging port and a hidden VBS launcher. The original shortcut is backed up as `Codex.lnk.codex-lite-backup`.
+- `install` also adds a **Codex 换壁纸** desktop icon. It opens a local picker listing your **downloaded Wallpaper Engine wallpapers** (workshop + local projects): video projects get a frame slider, scene/web projects use their project preview image. Wallpaper Engine itself does not need to run.
 - A tiny background agent keeps the CSS injected while the skinned Codex is running and exits when the port closes.
+- **Memory**: the resident footprint is one Node agent, about **45–50 MB** working set on Windows; there is no video player, scene renderer, manager window or tray app.
 
 ## Requirements
 
@@ -55,6 +57,16 @@ node bin/codex-skin-lite.mjs install
 
 `set` writes the image into `data/`, derives the palette, updates `config.toml`, and refreshes the running window if the port is already open. The native palette is read on the next Codex start.
 
+### Changing the wallpaper
+
+Use the **Codex 换壁纸** desktop icon (created by `install`), or run `node bin/codex-skin-lite.mjs pick`. A local page opens in your default browser and lists projects found under `steamapps\workshop\content\431960` and `wallpaper_engine\projects`. Video projects get a time slider with live frame previews; scene/web projects fall back to their project preview image. Nothing is played or rendered. If the list is empty, set `WALLPAPER_ENGINE_DIR` to your Wallpaper Engine install directory.
+
+The picker server reads local project files only, binds to a random `127.0.0.1` port with a one-time token, and exits when you press its close button (or after 30 idle minutes). ffmpeg/ffprobe are used only while picking frames.
+
+### Memory
+
+The only resident piece is the Agent process (about 45–50 MB working set in testing; started with `--max-old-space-size=64`). It exits within 120 seconds after the Codex debugging port closes. The picker page lives in your browser and is not a resident process of lite. Codex's own memory is not part of this figure.
+
 ## Commands
 
 ```powershell
@@ -63,6 +75,7 @@ node bin/codex-skin-lite.mjs set <file> [--at 5] [--mode auto|light|dark]
 node bin/codex-skin-lite.mjs tune [--glass 0.07] [--blur 0] [--scrim 0.38] [--mode light|dark]
 node bin/codex-skin-lite.mjs launch [--port 9335] [--no-restart]
 node bin/codex-skin-lite.mjs apply  [--port 9335]
+node bin/codex-skin-lite.mjs pick   [--no-open] [--port 0]
 node bin/codex-skin-lite.mjs status
 node bin/codex-skin-lite.mjs install   [--port 9335]
 node bin/codex-skin-lite.mjs uninstall [--purge]
@@ -96,7 +109,9 @@ The debugging port binds to `127.0.0.1:9335` only, but CDP has **no authenticati
 ## Known limits
 
 - Windows + Store Codex only.
-- Still images only; no video or Wallpaper Engine scenes.
+- Still images only; no video or Wallpaper Engine scenes. Scene/web projects can only use their preview image, not arbitrary frames.
+- The picker is a local browser page (Node server) rather than a native window; the server runs only while picking.
+- ffmpeg and ffprobe are required for frame extraction and image conversion.
 - Codex's embedded browser panel keeps its own opaque background.
 - Codex updates can change DOM class names. The selectors are deliberately broad (`[class*="backing-"]`, `[class*="footer-"][class*="shiftWithTranscript"]`, `[class*="content-fade-height"]`), but `src/css.mjs` may need an update.
 - Launching when a plain Codex is already running restarts it with the debug flag (use `--no-restart` to avoid this).
