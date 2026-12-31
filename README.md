@@ -26,7 +26,7 @@
 - **选壁纸即换色**：每次通过选择器或 `set` 换图，都会自动重新生成玻璃色、遮罩色和原生主题；侧栏/输入卡颜色立即更新，原生强调色在下次启动 Codex 时生效。也可用 `--tint #rrggbb` 手动指定玻璃色。
 - **没有额外图标**：`install` 会把桌面的 `Codex.lnk` 改成指向一个隐藏启动脚本（图标、名称不变），点击它就直接进入带壁纸的 Codex。原快捷方式会备份。
 - **壁纸选择器**：桌面新增“Codex 换壁纸”。它会在一个独立的 Edge/Chrome 小窗口里打开，列出已下载的 Wallpaper Engine 壁纸（workshop + 本地项目），可按标题搜索。视频用滑块选帧；场景点“实时运行”后由 WebWallGL 在**选择器窗口内**临时渲染，你可以等它到达想要的状态，暂停后截取；场景自动关闭 SceneScript、粒子和布尔组件，并隐藏日期/时钟/署名等文字图层，截取由渲染器直接按**场景原生分辨率**输出（如 3840×2160，而不是选择器窗口的 1600×900）。网页类也可实时运行/交互后按预览的 2 倍像素截取当前画面（网页本身不能真正暂停，截取会定格那一瞬）。**最终写入 Codex 的始终只有一张图片，不会在 Codex 里加载或应用 Wallpaper Engine 组件，也不会启动 Wallpaper Engine 引擎**。“使用预览图”始终作为兜底。
-- **更多页面、多个窗口一起换肤**：侧栏、输入卡、对话正文之外，资料空间、Dot 聊天页、插件、代码审查等页面也会透出壁纸。样式在应用 `Renderer-*` 根、`[data-theme]` 作用域及各根节点全局覆盖 surface/background CSS 变量，因此 Dot 这类独立全窗口视图也不再依赖 `data-app-shell-main-surface`，会同样使用壁纸色调的半透明表面。额外的 Codex 窗口/分离窗口同样注入样式。
+- **更多页面、多个窗口一起换肤**：侧栏、输入卡、对话正文之外，资料空间、Dot 聊天页、插件、代码审查等页面也会透出壁纸。样式在应用 `Renderer-*` 根、`[data-theme]` 作用域及各根节点全局覆盖 surface/background CSS 变量，并把 Dot 自己的根容器 `messaging-root`、`thread-pane`（CSS 模块里写死的不透明浅色底）单独设为透明；Dot 的消息气泡仍使用壁纸色调半透明底。额外的 Codex 窗口/分离窗口同样注入样式。
 - **输入栏去干扰**：关闭输入卡里的循环加载 shimmer、键盘导航时的环形高亮动画，以及输入卡范围内的所有循环 CSS 动画，避免毛玻璃上出现像进度条一样闪烁的线。
 - **省内存**：常驻只有一个很小的 Node 代理（实测约 45–55 MB 工作集，窗口越多或注入的 2.5K CSS 图越大时略增）；没有常驻视频/场景渲染器，也没有管理器窗口。实时预览时才临时启动 Edge/Chrome 窗口并在其中加载 WebWallGL；关闭选择器后不保留。ffmpeg/ffprobe 只在换壁纸时短暂运行。
 - **用完即走**：关闭带壁纸的 Codex，代理会自动退出，调试端口随之消失。
@@ -140,7 +140,7 @@ node bin/codex-skin-lite.mjs uninstall [--purge]
    - 去掉 Codex 自带的顶部/底部渐隐和 `backing-*` 白底伪元素，避免出现黑条；
    - 侧栏和输入卡用 `::before` 载体做 DSH 风格玻璃（`blur(16px) saturate(1.8) brightness(1.04) contrast(1.01)`、彩色 tint、可读性底色、轻微高光与 1px 边缘），避免面板自身变成 `position:fixed` 后代的包含块；
    - 对话正文区域保持透明，只透出压暗后的清晰壁纸；
-   - 在应用各根节点（`:root`、`html`、`body`、`#root`、应用 `Renderer-*` 根、`[data-theme]` 作用域及应用外壳各层）全局覆盖 surface/background CSS 变量，并补充 Dot 消息气泡等变量；Dot 聊天组件实际使用的 `bg-surface`、`bg-background-primary`、`bg-background-dot-message` 等背景工具类也直接覆盖，不再只作用于 `[data-app-shell-main-surface]`；
+   - 在应用各根节点（`:root`、`html`、`body`、`#root`、应用 `Renderer-*` 根、`[data-theme]` 作用域及应用外壳各层）全局覆盖 surface/background CSS 变量，并补充 Dot 消息气泡等变量；Dot 聊天组件实际使用的 `bg-surface`、`bg-background-primary`、`bg-background-dot-message` 等背景工具类也直接覆盖，不再只作用于 `[data-app-shell-main-surface]`；Dot 自己的根容器（`messaging-root`、`thread-pane`，不是变量驱动而是 CSS 模块里写死的不透明浅色底）也单独改为透明；
    - 关闭输入卡内的循环 CSS 动画、Codex 的加载 shimmer 和键盘导航环形高亮动画，去掉输入栏上像进度条一样闪烁的线。
 5. **保持**：代理约每 1.5–2 秒检查所有应用窗口的样式是否存在（新开窗口、Codex 重载页面后自动补回）；关闭 Codex 后自动退出。
 
@@ -214,7 +214,7 @@ lite 现在默认使用 DSH 风格玻璃：`blur(16px) saturate(1.8) brightness(
 当前版本已关闭输入卡内所有循环 CSS 动画、Codex 的加载 shimmer 和键盘导航的环形高亮动画。如果 Codex 更新后再次出现，请提供截图/短视频，并检查 `src/css.mjs` 里的输入动画禁用规则。
 
 **资料空间 / Dot 等页面还是黑底或白底？**
-当前版本会把所有 Codex 应用窗口纳入注入，并在 `:root`、`html`、`body`、`#root`、应用 `Renderer-*` 根、`[data-theme]` 作用域和应用外壳各层全局覆盖 surface/background 变量，因此不在 `data-app-shell-main-surface` 里的 Dot 聊天页也能透出壁纸。如果某些面板仍是不透明黑/白底，通常是 Codex 新版本换了变量/类名，或该内容位于独立的内嵌浏览器面板中；前者可按 `src/css.mjs` 的同类规则追加，后者不支持壁纸透出。
+当前版本会把所有 Codex 应用窗口纳入注入，并在 `:root`、`html`、`body`、`#root`、应用 `Renderer-*` 根、`[data-theme]` 作用域和应用外壳各层全局覆盖 surface/background 变量；Dot 的消息页根容器 `messaging-root` / `thread-pane` 还被直接设为透明，所以不在 `data-app-shell-main-surface` 里的 Dot 聊天页也能透出壁纸。如果某些面板仍是不透明黑/白底，通常是 Codex 新版本换了变量/类名，或该内容位于独立的内嵌浏览器面板中；前者可按 `src/css.mjs` 的同类规则追加，后者不支持壁纸透出。
 
 **端口被占用？**
 `--port 9336` 换一个端口；桌面图标的启动参数由 `install` 生成，需要重新 `install --port 9336`。

@@ -170,6 +170,15 @@ ${isDark ? 'main, aside { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.38); }' : ''}
 .bg-token-bg-primary { background-color: ${pageTint(0.28)} !important; }
 .bg-token-bg-secondary { background-color: ${pageTint(0.44)} !important; }
 .bg-token-bg-tertiary { background-color: ${pageTint(0.52)} !important; }
+/* Dot chat's root panes are styled by CSS-module classes, not by the token
+   utilities above. They hard-code an opaque near-white background, which left
+   the whole Dot conversation white even after every token was tinted. The
+   message bubbles inside stay translucent through --color-background-dot-message. */
+.messaging-root,
+.thread-pane {
+  background-color: transparent !important;
+  background-image: none !important;
+}
 /* Native loading/shimmer effects elsewhere are decorative; do not let them
    flash across the glass UI. Text itself stays visible because only animation
    is switched off here. */
