@@ -24,6 +24,9 @@ export async function applyWallpaper(input, options = {}) {
     port: options.port === undefined ? state.port : Number(options.port),
     updatedAt: new Date().toISOString(),
   });
+  // A new wallpaper gets its own automatic tint unless the caller picked one explicitly.
+  if (!options.tint || options.tint === 'auto') delete state.tint;
+  else state.tint = String(options.tint);
   saveState(state);
   const native = applyNativeTheme(palette);
   let injected = false;

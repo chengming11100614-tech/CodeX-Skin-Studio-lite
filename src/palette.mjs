@@ -50,11 +50,25 @@ export function analyze(image, { mode = 'auto' } = {}) {
     ? rgbToHex(hslToRgb([avgHsl[0], Math.min(0.28, Math.max(0.08, avgHsl[1] * 0.35)), 0.09]))
     : rgbToHex(hslToRgb([avgHsl[0], Math.min(0.22, Math.max(0.04, avgHsl[1] * 0.25)), 0.965]));
 
+  // Coloured glass: follow the wallpaper's dominant hue instead of painting the
+  // panels near-black. Dark mode gets a saturated mid-dark tint, light mode a
+  // pastel of the same hue. The page scrim is tinted too (never pure #000).
+  const tintHue = h;
+  const tintSat = Math.min(0.62, Math.max(0.45, Math.max(s || 0, avgHsl[1]) * 0.85));
+  const glassTint = chosenMode === 'dark'
+    ? rgbToHex(hslToRgb([tintHue, tintSat, 0.34]))
+    : rgbToHex(hslToRgb([tintHue, Math.min(0.42, Math.max(0.20, tintSat * 0.6)), 0.86]));
+  const scrimTint = chosenMode === 'dark'
+    ? rgbToHex(hslToRgb([tintHue, Math.min(0.45, Math.max(0.25, tintSat * 0.7)), 0.08]))
+    : rgbToHex(hslToRgb([tintHue, Math.min(0.35, Math.max(0.15, tintSat * 0.5)), 0.95]));
+
   return {
     average: rgbToHex(average),
     luminance: Number(lum.toFixed(4)),
     accent,
     surface,
+    glassTint,
+    scrimTint,
     mode: chosenMode,
     ink: chosenMode === 'dark' ? '#ededed' : '#1a1c1f',
     contrast: chosenMode === 'dark' ? 60 : 45,

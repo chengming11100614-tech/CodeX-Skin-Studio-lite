@@ -120,6 +120,9 @@ export async function startPicker(argv = []) {
         const body = JSON.parse((await readBody(req)) || '{}');
         const selected = byId.get(body.id);
         if (!selected) return sendJson(res, 404, { error: '未找到壁纸' });
+        if (!selected.isVideo && body.allowPreview !== true) {
+          return sendJson(res, 409, { error: 'lite 默认不应用场景/网页壁纸（不加载场景组件，也不渲染场景）。请选择视频类壁纸，或在选择器里显式勾选“显示场景/网页（仅预览图）”。' });
+        }
         let source;
         let at;
         if (selected.isVideo) {
@@ -141,7 +144,7 @@ export async function startPicker(argv = []) {
           mode: result.palette.mode,
           injected: result.injected,
           note: result.injected
-            ? '壁纸已应用到当前 Codex；原生配色在下次启动 Codex 后生效。'
+            ? '壁纸已应用，玻璃配色已更新；原生强调色在下次启动 Codex 后生效。'
             : '壁纸和配色已保存；请通过桌面 Codex 图标启动带壁纸的 Codex。',
         });
       }

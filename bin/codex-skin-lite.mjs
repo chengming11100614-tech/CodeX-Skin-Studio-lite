@@ -26,6 +26,13 @@ function parse(argv) {
 
 const num = (value, fallback) => (value === undefined ? fallback : Number(value));
 
+function tintValue(value) {
+  if (value === undefined) return undefined;
+  if (value === 'auto') return 'auto';
+  if (!/^#[0-9a-fA-F]{6}$/.test(String(value))) throw new Error('--tint 需要 #RRGGBB 颜色，或 auto。');
+  return String(value).toLowerCase();
+}
+
 async function main() {
   const { positional, options } = parse(process.argv.slice(2));
   const command = positional[0] || 'help';
@@ -34,9 +41,9 @@ async function main() {
     console.log(`CodeX-Skin-Studio-lite
 
   codex-skin-lite set <图片或视频> [--at 5] [--mode auto|light|dark]
-                         [--glass 0.07] [--blur 0] [--scrim 0.38] [--port 9335]
+                         [--glass 0.68] [--blur 16] [--scrim 0.32] [--tint #rrggbb|auto] [--port 9335]
   codex-skin-lite launch [--port 9335] [--no-restart]
-  codex-skin-lite tune   [--glass 0.07] [--blur 0] [--scrim 0.38] [--mode light|dark]
+  codex-skin-lite tune   [--glass 0.68] [--blur 16] [--scrim 0.32] [--tint #rrggbb|auto] [--mode light|dark]
   codex-skin-lite apply  [--port 9335]
   codex-skin-lite pick   [--no-open] [--port 0]
   codex-skin-lite status
@@ -55,6 +62,7 @@ async function main() {
       glass: options.glass,
       blur: options.blur,
       scrim: options.scrim,
+      tint: tintValue(options.tint),
       port: options.port,
     });
     console.log(JSON.stringify({
@@ -82,12 +90,15 @@ async function main() {
       state.palette = { ...state.palette, mode: options.mode, ink: options.mode === 'dark' ? '#ededed' : '#1a1c1f' };
       applyNativeTheme(state.palette);
     }
+    const tint = tintValue(options.tint);
+    if (tint === 'auto') delete state.tint;
+    else if (tint !== undefined) state.tint = tint;
     saveState(state);
     let injected = false;
     if (await portOpen(state.port)) {
       injected = (await applyCss(state.port, buildCss(state))).applied;
     }
-    console.log(JSON.stringify({ glass: state.glass, blur: state.blur, scrim: state.scrim, mode: state.mode, injected }, null, 2));
+    console.log(JSON.stringify({ glass: state.glass, blur: state.blur, scrim: state.scrim, mode: state.mode, tint: state.tint || state.palette?.glassTint || null, injected }, null, 2));
     return;
   }
 

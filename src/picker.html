@@ -17,6 +17,8 @@
   .brand p { margin:4px 0 0; color:var(--muted); font-size:12px; }
   #search { margin:0 18px 12px; padding:9px 12px; background:#15171a; border:1px solid var(--line); border-radius:8px; outline:none; }
   #search:focus { border-color:var(--accent); }
+  .preview-toggle { display:flex; align-items:center; gap:8px; margin:0 18px 10px; color:var(--muted); font-size:12px; cursor:pointer; user-select:none; }
+  .preview-toggle input { accent-color:var(--accent); }
   #list { overflow:auto; flex:1; padding:0 10px 10px; }
   .card { display:flex; gap:10px; width:100%; text-align:left; padding:8px; margin-bottom:6px; border:1px solid transparent; border-radius:9px; background:transparent; cursor:pointer; }
   .card:hover { background:#202327; }
@@ -63,6 +65,9 @@
       <p>从你已下载的 Wallpaper Engine 壁纸里选一张</p>
     </div>
     <input id="search" type="search" placeholder="搜索标题…" autocomplete="off">
+    <label class="preview-toggle" title="场景/网页类需要渲染；lite 默认不应用它们，只取视频原始帧">
+      <input id="show-previews" type="checkbox"> 显示场景/网页（仅预览图）
+    </label>
     <div id="list"><div class="empty">正在读取壁纸库…</div></div>
   </aside>
   <main>
@@ -89,7 +94,7 @@
       </div>
     </div>
     <footer>
-      <span>仅读取本地项目；视频帧由 ffmpeg 抽取，不会启动 Wallpaper Engine。</span>
+      <span>只取视频原始帧或静态图片；不加载、不应用 Wallpaper Engine 的场景组件。</span>
       <button id="quit">关闭选择器</button>
     </footer>
   </main>
@@ -104,15 +109,24 @@ const TYPE_LABEL = { video: '视频', scene: '场景', web: '网页', applicatio
 
 function typeLabel(type) { return TYPE_LABEL[type] || type || '壁纸'; }
 
+function visibleItems() {
+  const showPreviews = $('#show-previews').checked;
+  return items.filter((it) => showPreviews || it.isVideo);
+}
+
 function renderList(filter = '') {
   const q = filter.trim().toLowerCase();
-  const rows = items.filter((it) => !q || it.title.toLowerCase().includes(q));
+  const rows = visibleItems().filter((it) => !q || it.title.toLowerCase().includes(q));
   const list = $('#list');
   if (!items.length) {
     list.innerHTML = '<div class="empty">没有找到已下载的 Wallpaper Engine 项目。<br><br>请确认 Wallpaper Engine 已安装并订阅/下载过壁纸；也可以通过环境变量 WALLPAPER_ENGINE_DIR 指定安装目录。</div>';
     return;
   }
   list.innerHTML = '';
+  if (!rows.length) {
+    list.innerHTML = '<div class="empty">没有可用的视频类壁纸。<br><br>lite 不渲染 Wallpaper Engine 场景，也不会应用场景组件。想使用场景/网页项目的预览图（可能含作者组件、分辨率较低），请勾选上方的“显示场景/网页（仅预览图）”。</div>';
+    return;
+  }
   for (const it of rows) {
     const b = document.createElement('button');
     b.className = 'card' + (selected && selected.id === it.id ? ' active' : '');
@@ -152,8 +166,8 @@ async function select(it) {
     img.onerror = () => { $('#spinner').classList.add('hidden'); $('#note').textContent = '这个项目没有预览图，lite 无法使用它。'; $('#note').classList.remove('hidden'); };
     img.src = api('api/preview', `&id=${it.id}`);
     $('#note').textContent = it.type === 'scene'
-      ? '场景类壁纸没有视频文件可逐帧截取，lite 会用这个项目的预览图作为静态壁纸。'
-      : (it.type === 'web' ? '网页类壁纸使用项目预览图作为静态壁纸。' : '使用这张图片作为壁纸。');
+      ? '只使用项目预览图，不会加载或应用场景组件；预览图若包含作者录制的组件（时钟、音频条等）无法从图片中拆掉，分辨率也可能较低。'
+      : (it.type === 'web' ? '只使用项目预览图作为静态壁纸；不运行网页项目。' : '使用这张图片作为壁纸。');
     $('#note').classList.remove('hidden');
     return;
   }
@@ -202,6 +216,16 @@ function onTimeInput(value) {
 $('#slider').addEventListener('input', (e) => onTimeInput(e.target.value));
 $('#sec').addEventListener('input', (e) => { const t = Number(e.target.value); if (Number.isFinite(t)) { $('#slider').value = String(t); onTimeInput(t); } });
 $('#search').addEventListener('input', (e) => renderList(e.target.value));
+$('#show-previews').addEventListener('change', () => {
+  renderList($('#search').value);
+  if (selected && !visibleItems().some((it) => it.id === selected.id)) {
+    selected = null;
+    $('#detail').classList.add('hidden');
+    $('#placeholder').classList.remove('hidden');
+    previewSeq++;
+    frameSeq++;
+  }
+});
 
 $('#apply').addEventListener('click', async () => {
   if (!selected) return;
@@ -210,11 +234,11 @@ $('#apply').addEventListener('click', async () => {
   $('#apply').disabled = true;
   $('#status').textContent = '正在生成壁纸和配色…';
   try {
-    const res = await fetch(api('api/apply'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: selected.id, at }) });
+    const res = await fetch(api('api/apply'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: selected.id, at, allowPreview: $('#show-previews').checked }) });
     const body = await res.json();
     if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
     $('#status').textContent = body.injected
-      ? `已应用${selected.isVideo ? `（第 ${Number(at).toFixed(1)} 秒）` : ''}；配色将在下次启动 Codex 时生效。`
+      ? `已应用${selected.isVideo ? `（第 ${Number(at).toFixed(1)} 秒）` : ''}；玻璃配色已更新，原生强调色在下次启动 Codex 时生效。`
       : `已保存${selected.isVideo ? `（第 ${Number(at).toFixed(1)} 秒）` : ''}；请用桌面 Codex 图标重新启动以显示壁纸。`;
   } catch (e) {
     $('#status').textContent = '应用失败：' + e.message;
@@ -237,7 +261,8 @@ $('#quit').addEventListener('click', async () => {
     renderList();
     const preselect = new URLSearchParams(location.search).get('select');
     const last = localStorage.getItem('codex-lite-last');
-    const found = items.find((it) => it.id === preselect) || items.find((it) => it.id === last);
+    const visible = visibleItems();
+    const found = visible.find((it) => it.id === preselect) || visible.find((it) => it.id === last);
     if (found) select(found);
   } catch (e) {
     $('#list').innerHTML = `<div class="empty">读取壁纸库失败：${escapeHtml(e.message)}</div>`;

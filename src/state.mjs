@@ -9,9 +9,9 @@ export const DEFAULTS = {
   image: 'wallpaper.jpg',
   injectImage: 'wallpaper.inject.jpg',
   mode: 'light',
-  glass: 0.07,
-  blur: 0,
-  scrim: 0.38,
+  glass: 0.68,
+  blur: 16,
+  scrim: 0.32,
   port: 9335,
 };
 
