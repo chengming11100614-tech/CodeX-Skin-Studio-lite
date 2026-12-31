@@ -16,6 +16,7 @@ import {
 import { extname, join, relative, resolve, sep } from 'node:path';
 import { DATA_DIR } from './paths.mjs';
 import { CdpPage } from './cdp.mjs';
+import { widgetLayerIdsForItem } from './scene-meta.mjs';
 
 const ROOT = resolve(join(import.meta.dirname, '..'));
 const ENGINE_PATH = join(ROOT, 'vendor', 'webwallgl', 'webwallgl.global.min.js');
@@ -104,6 +105,40 @@ function injectShim(html) {
   return html.replace(/<head[^>]*>/i, (head) => head + WE_SHIM);
 }
 
+/**
+ * Layer names that belong to a player, media visualizer, clock or other UI
+ * widget rather than to the wallpaper artwork. WebWallGL runs with SceneScript
+ * disabled by default, so script-gated widgets render in their saved layout;
+ * hiding matching layers keeps captures clean. This name heuristic is
+ * supplemented by known media asset layer ids from `scene-meta.mjs` and can be
+ * disabled from the picker (`widgets=0`).
+ */
+export function isSceneWidgetName(name) {
+  if (!name) return false;
+  let s = String(name);
+  s = s.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+  s = s.replace(/[_\-./\\:|,;()[\]{}<>+*=?!'"`~@#$%^&]+/g, ' ');
+  s = s.replace(/\s+/g, ' ').trim().toLowerCase();
+  if (!s) return false;
+  // Chinese layer names are common for clock/date/player components.
+  const raw = String(name);
+  if (/(?:播放器|音乐播放器|音频播放器|媒体播放器|音乐组件|音频条|音频频谱|频谱|均衡器|可视化|唱片|专辑封面|专辑边框|专辑阴影|音量|进度条|播放按钮|暂停按钮|播放控制|随机播放|循环播放|时钟|日期组件|星期组件|时间组件|日历|倒计时|计时器|天气组件|天气预报|帧率|控制器|按钮|开关|滑块|面板|组件|浮层|覆盖层)/.test(raw)) return true;
+  if (/^player/.test(s)) return true;
+  if (/\b(?:music|media|audio|video)\s*player\b/.test(s)) return true;
+  if (/(?:^|\s)(?:music|media|audio|video)\s*(?:controls?|widget|ui|panel|info|display|bars?|visuali[sz]er|spectrum|equalizer)/.test(s)) return true;
+  if (/(?:^|\s)(?:volume|speaker|mute|playlist|shuffle|repeat|skip|rewind|fastforward|progressbar|progress\s*bar|seekbar|seek\s*bar|thumbnail|albumart|album\s*art|album\s*border|album\s*shadow|artwork|cover\s*art|vinyl|visuali[sz]er|equalizer|spectrum|waveform|audio\s*bars?|audiobars?|sound\s*bars?|soundbars?|trackname|track\s*name|track\s*title|song\s*title|artist\s*title)(?:\s|$)/.test(s)) return true;
+  if (/^(?:album|albuim)\b/.test(s)) return true;
+  if (/^(?:play|pause|playpause|play\s*pause|skip|skip\s*next|skip\s*back|next|prev|previous|volume|mute|shuffle|repeat|loop|fast\s*forward|rewind)(?:\s*(?:button|btn|icon|control))?$/.test(s)) return true;
+  if (/\b(?:play|pause|skip|next|prev|previous|volume|mute|shuffle|repeat|loop)\b.*\b(?:button|btn|icon|control)\b/.test(s)) return true;
+  if (/\btrack\s*\d+\s*(?:button|btn)\b/.test(s)) return true;
+  if (/^(?:tracks?|track\s*list|track\s*buttons?)$/.test(s)) return true;
+  if (/\b(?:widget|hud|overlay|tooltip|popup|menu|button|btn|slider|toggle|checkbox|controller|panel|toolbar|dialog)\b/.test(s)) return true;
+  if (/\b(?:clock|calendar|weekday|countdown|stopwatch|timer|weather|forecast|temperature|fps|framerate|frame\s*rate)\b/.test(s)) return true;
+  return false;
+}
+
+const SCENE_WIDGET_HELPER = `var isSceneWidgetName = ${isSceneWidgetName.toString()};`;
+
 const SCENE_PAGE = `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -120,6 +155,7 @@ const SCENE_PAGE = `<!doctype html>
 <script src="./engine.js"></script>
 <script>
 (function () {
+  ${SCENE_WIDGET_HELPER}
   var post = function (type, extra, transfer) {
     try { parent.postMessage(Object.assign({ source: 'codex-skin-lite-live', type: type }, extra || {}), '*', transfer || []); } catch (e) {}
   };
@@ -140,13 +176,24 @@ const SCENE_PAGE = `<!doctype html>
   try {
     if (!window.WebWallGL) throw new Error('WebWallGL 未加载');
     var runSceneScripts = false;
-    try { runSceneScripts = new URLSearchParams(location.search).get('scripts') === '1'; } catch (e) {}
+    var hideWidgetLayers = true;
+    try {
+      var liveParams = new URLSearchParams(location.search);
+      runSceneScripts = liveParams.get('scripts') === '1';
+      hideWidgetLayers = liveParams.get('widgets') !== '0';
+    } catch (e) {}
     var host = document.getElementById('host');
     var inst = null;
     var editor = null;
     var properties = {};
     var ready = false;
     var textLayerCount = 0;
+    var widgetLayerCount = 0;
+    var knownWidgetLayerIds = /*__SCENE_WIDGET_IDS__*/[];
+    var knownWidgetIds = {};
+    try {
+      knownWidgetLayerIds.forEach(function (id) { knownWidgetIds[String(id)] = true; });
+    } catch (e) {}
     var captureWidth = 0;
     var captureHeight = 0;
     function captureSize() {
@@ -159,26 +206,38 @@ const SCENE_PAGE = `<!doctype html>
       var scale = Math.min(1, 8192 / Math.max(w, h));
       return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) };
     }
+    function hideSceneOverlays() {
+      if (!editor || !editor.getLayers || !editor.setLayerProps) return Promise.resolve();
+      var layers = [];
+      try { layers = editor.getLayers(); } catch (e) { layers = []; }
+      var texts = [];
+      var widgets = [];
+      layers.forEach(function (layer) {
+        if (!layer) return;
+        if (layer.kind === 'text') { texts.push(layer); return; }
+        if (hideWidgetLayers && layer.kind !== 'sound' && layer.kind !== 'particle'
+            && (knownWidgetIds[String(layer.id)] || isSceneWidgetName(layer.name))) {
+          widgets.push(layer);
+        }
+      });
+      // Batch the edits: sequential awaits make heavy scenes (80+ text and
+      // widget layers at 4K) take several seconds to settle.
+      var jobs = texts.concat(widgets).map(function (layer) {
+        return editor.setLayerProps(layer.id, { visible: false }).catch(function () {});
+      });
+      return Promise.all(jobs).then(function () {
+        textLayerCount = texts.length;
+        widgetLayerCount = widgets.length;
+        return nextFrame();
+      });
+    }
     function applyOptions() {
       // createScene + load does not preserve options.properties; apply them
       // after the first frame so user-property component switches really work.
       try { inst.setProperties(properties); } catch (e) {}
       return sleep(160).then(function () {
         editor = editorOf(inst);
-        if (!editor || !editor.getLayers || !editor.setLayerProps) return 0;
-        var layers = [];
-        try { layers = editor.getLayers(); } catch (e) { layers = []; }
-        var texts = layers.filter(function (layer) { return layer && layer.kind === 'text'; });
-        var chain = Promise.resolve();
-        texts.forEach(function (layer) {
-          chain = chain.then(function () {
-            return editor.setLayerProps(layer.id, { visible: false }).catch(function () {});
-          });
-        });
-        return chain.then(function () {
-          textLayerCount = texts.length;
-          return nextFrame();
-        });
+        return hideSceneOverlays();
       });
     }
     function doCapture(requestId) {
@@ -195,6 +254,8 @@ const SCENE_PAGE = `<!doctype html>
         if (!wasPaused) inst.pause();
       } catch (e) {}
       Promise.resolve().then(function () {
+        return hideSceneOverlays();
+      }).then(function () {
         return editor.capture({ width: size.width, height: size.height, type: 'image/jpeg', quality: 0.95 });
       }).then(function (blob) {
         return blob.arrayBuffer().then(function (buffer) {
@@ -239,6 +300,10 @@ const SCENE_PAGE = `<!doctype html>
         return applyOptions();
       }).then(function () {
         try { inst.resume(); } catch (e) {}
+        // Let user-property bindings settle, then apply the overlay cleanup
+        // again so preview and capture start from the same clean state.
+        return sleep(80).then(function () { return hideSceneOverlays(); });
+      }).then(function () {
         ready = true;
         var size = captureSize();
         captureWidth = size.width;
@@ -248,6 +313,7 @@ const SCENE_PAGE = `<!doctype html>
           captureWidth: captureWidth,
           captureHeight: captureHeight,
           textLayers: textLayerCount,
+          widgetLayers: widgetLayerCount,
           editor: !!editor
         });
       }).catch(function (err) {
@@ -299,6 +365,13 @@ const SCENE_PAGE = `<!doctype html>
 </script>
 </body>
 </html>`;
+
+function renderScenePage(widgetIds) {
+  const ids = (Array.isArray(widgetIds) ? widgetIds : [])
+    .map((id) => Number(id))
+    .filter((id) => Number.isFinite(id));
+  return SCENE_PAGE.replace('/*__SCENE_WIDGET_IDS__*/[]', JSON.stringify(ids));
+}
 
 function decodePart(value) {
   try { return decodeURIComponent(value); } catch { return null; }
@@ -402,7 +475,7 @@ export async function startLiveServer(items) {
             'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
             'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
           });
-          res.end(SCENE_PAGE);
+          res.end(renderScenePage(widgetLayerIdsForItem(item)));
           return;
         }
         if (tail === 'engine.js') {

@@ -201,7 +201,7 @@
       <div id="sceneoptbox" class="sceneoptbox hidden">
         <div class="sceneopt-head">
           <span>场景选项</span>
-          <span class="hint">读取自场景项目；同一场景的不同选项可分别截取保存为预设。修改后需重新实时运行并截取。依赖 SceneScript 的选项可勾选下方“运行 SceneScript”。</span>
+          <span class="hint">读取自场景项目；同一场景的不同选项可分别截取保存为预设。修改后需重新实时运行并截取。依赖 SceneScript 的选项可勾选下方“运行 SceneScript”；播放器/UI组件默认自动隐藏，可在下方取消勾选保留。</span>
         </div>
         <div id="scene-options" class="scene-options"></div>
       </div>
@@ -212,6 +212,7 @@
           <button id="capture-live" class="btn hidden">截取当前画面</button>
           <button id="stop-live" class="btn hidden">退出实时</button>
           <button id="use-preview" class="btn hidden">使用预览图</button>
+          <label id="scene-widgets-wrap" class="check hidden" title="自动隐藏播放器、音频条/频谱、专辑/唱片、时钟/日期等组件层（按图层名和已知播放器素材识别）；需要保留这些组件时取消勾选，修改后重新实时运行生效"><input id="scene-widgets" type="checkbox" checked> 隐藏播放器/UI组件</label>
           <label id="scene-scripts-wrap" class="check hidden" title="部分场景选项和动画由 SceneScript 驱动；勾选后重新运行场景以启用"><input id="scene-scripts" type="checkbox"> 运行 SceneScript</label>
           <span id="live-status" class="live-status"></span>
         </div>
@@ -276,7 +277,7 @@
       </div>
     </div>
     <footer>
-      <span>视频取原始帧；场景按原生分辨率截取并隐藏日期/文字层，网页在独立窗口运行。应用或“仅保存当前帧为预设”都会保存预设；同一视频的不同帧、同一场景的不同选项会分别形成独立预设，可在左上角“播放器”里一起勾选轮换。组件默认关闭，不常驻引擎；实时预览中的 SceneScript 需手动开启。</span>
+      <span>视频取原始帧；场景按原生分辨率截取并隐藏日期/文字层与播放器/UI组件（可在实时栏取消），网页在独立窗口运行。应用或“仅保存当前帧为预设”都会保存预设；同一视频的不同帧、同一场景的不同选项会分别形成独立预设，可在左上角“播放器”里一起勾选轮换。组件默认关闭，不常驻引擎；实时预览中的 SceneScript 需手动开启。</span>
       <button id="quit">关闭选择器</button>
     </footer>
   </main>
@@ -320,6 +321,8 @@ const zoomVal = $('#zoom-val');
 const flipXInput = $('#flip-x');
 const sceneOptBox = $('#sceneoptbox');
 const sceneOptionsEl = $('#scene-options');
+const sceneWidgetsWrap = $('#scene-widgets-wrap');
+const sceneWidgetsInput = $('#scene-widgets');
 const sceneScriptsWrap = $('#scene-scripts-wrap');
 const sceneScriptsInput = $('#scene-scripts');
 const playerModal = $('#player-modal');
@@ -338,6 +341,7 @@ let items = [], selected = null, duration = 0, timer = null;
 let previewSeq = 0, frameSeq = 0, liveSeq = 0, liveBase = '';
 let captured = false, allowPreview = false, liveActive = false, liveReady = false, livePaused = false, applying = false, liveFailed = false;
 let liveInfo = null, capturing = false, captureSeq = 0, pendingSceneCapture = null;
+let liveTextLayers = 0, liveWidgetLayers = 0;
 let stillReady = false, panX = 50, panY = 50, zoom = 100, flipX = false, panDrag = null;
 const sceneOptionSelection = new Map();
 let scenePropsPending = false, scenePropsPendingId = 0, scenePropsSeq = 0, scenePropsTimer = 0;
@@ -961,6 +965,8 @@ function syncLiveUi() {
   $('#capture-live').disabled = capturing || !liveReady || scenePropsPending;
   $('#capture-live').textContent = capturing ? '正在截取…' : '截取当前画面';
   const scene = Boolean(selected && selected.type === 'scene');
+  sceneWidgetsWrap.classList.toggle('hidden', !scene);
+  sceneWidgetsInput.disabled = capturing;
   sceneScriptsWrap.classList.toggle('hidden', !scene);
   sceneScriptsInput.disabled = capturing;
   $('#pause-live').classList.toggle('hidden', !(liveActive && scene));
@@ -973,7 +979,13 @@ function syncLiveUi() {
   if (selected.type === 'scene') {
     const native = liveInfo && Number(liveInfo.width) > 0 && Number(liveInfo.height) > 0
       ? `（原生 ${liveInfo.width}×${liveInfo.height}）` : '';
-    $('#live-hint').textContent = `场景由 WebWallGL 实时渲染${native}；SceneScript 默认关闭、可勾选运行；粒子、日期/时钟/文字层和布尔组件关闭；场景下拉选项会读取并应用，截取使用原生分辨率。`;
+    const hidden = [];
+    if (liveTextLayers > 0) hidden.push(`${liveTextLayers} 个文字层`);
+    if (liveWidgetLayers > 0) hidden.push(`${liveWidgetLayers} 个播放器/UI组件层`);
+    const cleanup = hidden.length ? `；已隐藏 ${hidden.join('、')}` : '';
+    const widgets = sceneWidgetsInput.checked
+      ? '播放器/UI组件自动隐藏（可取消勾选保留）' : '播放器/UI组件保留';
+    $('#live-hint').textContent = `场景由 WebWallGL 实时渲染${native}；SceneScript 默认关闭、可勾选运行；${widgets}；粒子、场景音频、日期/时钟/文字层和布尔组件关闭；场景下拉选项会读取并应用，截取使用原生分辨率${cleanup}。`;
   } else {
     $('#live-hint').textContent = '网页壁纸可以点击、拖动等交互；按 2 倍分辨率截取当前画面。';
   }
@@ -988,6 +1000,8 @@ function stopLiveFrame() {
   livePaused = false;
   liveFailed = false;
   liveInfo = null;
+  liveTextLayers = 0;
+  liveWidgetLayers = 0;
   capturing = false;
   stillReady = false;
   clearTimeout(scenePropsTimer);
@@ -1153,8 +1167,13 @@ function runLive() {
       syncLiveUi();
     }
   };
-  const scriptsQuery = selected.type === 'scene' && sceneScriptsInput.checked ? '?scripts=1' : '';
-  liveframe.src = `${liveBase}/${selected.livePath}${scriptsQuery}`;
+  const liveParams = new URLSearchParams();
+  if (selected.type === 'scene') {
+    if (!sceneWidgetsInput.checked) liveParams.set('widgets', '0');
+    if (sceneScriptsInput.checked) liveParams.set('scripts', '1');
+  }
+  const liveQuery = liveParams.toString();
+  liveframe.src = `${liveBase}/${selected.livePath}${liveQuery ? `?${liveQuery}` : ''}`;
   updateApplyState();
   syncLiveUi();
   setTimeout(() => {
@@ -1216,8 +1235,9 @@ async function captureLive() {
     selected.hasCapture = true;
     stopLiveFrame();
     const presetNote = presetSaved ? `，并已自动保存为预设${presetTitle ? `《${presetTitle}》` : ''}` : presetError ? `，但预设保存失败：${presetError}` : '';
+    const cleanupNote = type === 'scene' && sceneWidgetsInput.checked ? '、播放器/UI组件层已隐藏' : '';
     $('#note').textContent = type === 'scene'
-      ? `已按 ${sizeText} 原分辨率截取，日期/时钟/文字层已关闭${presetNote}；点“应用为 Codex 壁纸”可用当前缩放和位置更新该预设，也可以重新实时运行再截取。`
+      ? `已按 ${sizeText} 原分辨率截取，日期/时钟/文字层已关闭${cleanupNote}${presetNote}；点“应用为 Codex 壁纸”可用当前缩放和位置更新该预设，也可以重新实时运行再截取。`
       : `已截取当前画面（2 倍分辨率）${presetNote}；点“应用为 Codex 壁纸”可用当前缩放和位置更新该预设，也可以重新实时运行再截取。`;
     showStatic();
     updateApplyState();
@@ -1251,6 +1271,19 @@ function usePreview() {
 }
 
 $('#run-live').addEventListener('click', runLive);
+sceneWidgetsInput.addEventListener('change', () => {
+  if (!selected || selected.type !== 'scene') return;
+  if (liveActive) {
+    runLive();
+    setLiveStatus(sceneWidgetsInput.checked
+      ? '正在重新运行场景并隐藏播放器/UI组件…'
+      : '正在重新运行场景并保留播放器/UI组件…');
+  } else {
+    setLiveStatus(sceneWidgetsInput.checked
+      ? '已开启播放器/UI组件清理；下次实时运行生效。'
+      : '已关闭播放器/UI组件清理；下次实时运行生效。');
+  }
+});
 sceneScriptsInput.addEventListener('change', () => {
   if (!selected || selected.type !== 'scene') return;
   if (liveActive) {
@@ -1306,6 +1339,8 @@ window.addEventListener('message', (event) => {
     scenePropsPending = false;
     scenePropsPendingId = 0;
     liveInfo = null;
+    liveTextLayers = 0;
+    liveWidgetLayers = 0;
     resetStageAspect();
     $('#spinner').classList.remove('hidden');
     setLiveStatus('WebWallGL 正在装配场景…');
@@ -1326,9 +1361,12 @@ window.addEventListener('message', (event) => {
     setStageAspect(liveInfo);
     liveReady = true;
     $('#spinner').classList.add('hidden');
+    liveTextLayers = Number(data.textLayers) || 0;
+    liveWidgetLayers = Number(data.widgetLayers) || 0;
     const extras = [];
     if (data.captureWidth && data.captureHeight) extras.push(`原生 ${data.captureWidth}×${data.captureHeight}`);
-    if (Number(data.textLayers) > 0) extras.push(`已隐藏 ${data.textLayers} 个文字层`);
+    if (liveTextLayers > 0) extras.push(`已隐藏 ${liveTextLayers} 个文字层`);
+    if (liveWidgetLayers > 0) extras.push(`已隐藏 ${liveWidgetLayers} 个播放器/UI组件层`);
     const summary = '场景运行中' + (extras.length ? `（${extras.join('，')}）` : '');
     if (selected && selected.type === 'scene' && Array.isArray(selected.sceneOptions) && selected.sceneOptions.length) {
       sendSceneProperties();
