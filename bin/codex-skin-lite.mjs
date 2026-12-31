@@ -7,6 +7,7 @@ import { applyCss, portOpen } from '../src/cdp.mjs';
 import { applyNativeTheme } from '../src/codex-config.mjs';
 import { buildCss } from '../src/css.mjs';
 import { info, install, uninstall } from '../src/install.mjs';
+import { listPresets, normalizePlayer } from '../src/presets.mjs';
 import { loadState, saveState } from '../src/state.mjs';
 
 function parse(argv) {
@@ -58,6 +59,9 @@ async function main() {
   codex-skin-lite status
   codex-skin-lite install [--port 9335]
   codex-skin-lite uninstall [--purge]
+
+每次应用壁纸都会自动保存为预设；在“Codex 换壁纸”的“播放器”里勾选列表并启用，
+之后每次通过带壁纸的桌面 Codex 图标启动时会轮换到下一张未播放的预设。
 `);
     return;
   }
@@ -85,6 +89,8 @@ async function main() {
       panX: result.state.panX, panY: result.state.panY,
       nativeTheme: result.native.configPath,
       injected: result.injected ? `已注入《${result.title}》` : '未运行带调试端口的 Codex',
+      preset: result.preset ? { id: result.preset.id, title: result.preset.title } : null,
+      presetError: result.presetError || null,
       hint: '原生配色需要重启 Codex 后生效；重启后运行 launch（或点桌面 Codex 图标）。',
     }, null, 2));
     return;
@@ -180,6 +186,9 @@ async function main() {
       glass: state?.glass, blur: state?.blur, scrim: state?.scrim,
       port: state?.port || 9335,
       portOpen: state ? await portOpen(state.port) : false,
+      presets: listPresets().length,
+      activePreset: state?.activePreset || null,
+      player: normalizePlayer(state?.player),
       codexExe: details.codexExe,
       shortcut: details.shortcut,
       shortcutBackup: details.shortcutBackup,

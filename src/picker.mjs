@@ -8,6 +8,9 @@ import { applyWallpaper } from './apply.mjs';
 import { CdpPage, listPages } from './cdp.mjs';
 import { findFfmpeg } from './paths.mjs';
 import { DATA_DIR } from './paths.mjs';
+import {
+  activatePreset, deletePreset, getPreset, listPresets, normalizePlayer, resetPlayerProgress, savePresetFromImage, updatePlayerConfig,
+} from './presets.mjs';
 import { loadState } from './state.mjs';
 import { durationOf, scanLibrary } from './we-library.mjs';
 import {
@@ -214,6 +217,57 @@ export async function startPicker(argv = []) {
       if (req.method === 'GET' && url.pathname === '/api/codex-window') {
         return sendJson(res, 200, await codexWindowMetrics());
       }
+      if (req.method === 'GET' && url.pathname === '/api/player') {
+        const state = loadState();
+        const player = normalizePlayer(state?.player);
+        const presets = listPresets().map((preset) => ({
+          id: preset.id,
+          title: preset.title,
+          kind: preset.kind || '',
+          at: preset.at ?? null,
+          source: preset.source || '',
+          createdAt: preset.createdAt || null,
+          updatedAt: preset.updatedAt || null,
+          panX: preset.panX ?? 50,
+          panY: preset.panY ?? 50,
+          mode: preset.mode || 'light',
+        }));
+        return sendJson(res, 200, {
+          ...player,
+          presets,
+          activePreset: state?.activePreset || null,
+          configured: Boolean(state),
+        });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/player/config') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        const player = updatePlayerConfig({ enabled: body.enabled, list: body.list });
+        return sendJson(res, 200, { ok: true, player });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/player/reset') {
+        return sendJson(res, 200, { ok: true, player: resetPlayerProgress() });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/presets/activate') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        if (!getPreset(body.id)) return sendJson(res, 404, { error: '预设不存在或已被删除。' });
+        const result = await activatePreset(body.id);
+        const name = result.preset.title || result.preset.id;
+        return sendJson(res, 200, {
+          ok: true,
+          title: name,
+          preset: { id: result.preset.id, title: result.preset.title || '' },
+          injected: result.injected,
+          note: result.injected
+            ? `已切换到预设《${name}》；玻璃配色和位置已立即更新，原生强调色在下次启动 Codex 后生效。`
+            : `已切换到预设《${name}》；请通过桌面 Codex 图标启动带壁纸的 Codex。`,
+        });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/presets/delete') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        if (!getPreset(body.id)) return sendJson(res, 404, { error: '预设不存在或已被删除。' });
+        const preset = deletePreset(body.id);
+        return sendJson(res, 200, { ok: true, id: preset.id, title: preset.title || '' });
+      }
       if (req.method === 'GET' && url.pathname === '/api/info') {
         if (!item) return sendJson(res, 404, { error: '未找到壁纸' });
         return sendJson(res, 200, {
@@ -262,7 +316,21 @@ export async function startPicker(argv = []) {
           try { if (existsSync(tmp)) renameSync(tmp, `${tmp}.failed`); } catch { /* ignore */ }
           return sendJson(res, 500, { error: `保存原分辨率截图失败：${error.message}` });
         }
-        return sendJson(res, 200, { ok: true, bytes: bytes.length });
+        let preset = null;
+        let presetError = null;
+        try {
+          const saved = savePresetFromImage(out, {
+            title: selected.title,
+            kind: selected.type,
+            panX: url.searchParams.get('panX'),
+            panY: url.searchParams.get('panY'),
+            baseState: loadState() || undefined,
+          });
+          preset = { id: saved.preset.id, title: saved.preset.title, created: saved.created };
+        } catch (error) {
+          presetError = error.message;
+        }
+        return sendJson(res, 200, { ok: true, bytes: bytes.length, preset, presetError });
       }
       if (req.method === 'POST' && url.pathname === '/api/live-capture') {
         const body = JSON.parse((await readBody(req)) || '{}');
@@ -282,7 +350,21 @@ export async function startPicker(argv = []) {
           try { if (existsSync(tmp)) renameSync(tmp, `${tmp}.failed`); } catch { /* ignore */ }
           return sendJson(res, 500, { error: error.message });
         }
-        return sendJson(res, 200, { ok: true });
+        let preset = null;
+        let presetError = null;
+        try {
+          const saved = savePresetFromImage(out, {
+            title: selected.title,
+            kind: selected.type,
+            panX: body.panX,
+            panY: body.panY,
+            baseState: loadState() || undefined,
+          });
+          preset = { id: saved.preset.id, title: saved.preset.title, created: saved.created };
+        } catch (error) {
+          presetError = error.message;
+        }
+        return sendJson(res, 200, { ok: true, preset, presetError });
       }
       if (req.method === 'POST' && url.pathname === '/api/apply') {
         const body = JSON.parse((await readBody(req)) || '{}');
@@ -316,8 +398,14 @@ export async function startPicker(argv = []) {
             });
           }
         }
-        const result = await applyWallpaper(source, { at, panX: body.panX, panY: body.panY });
+        const presetKind = selected.isVideo ? 'video' : (sourceKind === 'capture' ? selected.type : 'preview');
+        const result = await applyWallpaper(source, {
+          at, panX: body.panX, panY: body.panY, presetTitle: selected.title, presetKind,
+        });
         const kindNote = selected.isVideo ? `（第 ${Number(at).toFixed(1)} 秒）` : sourceKind === 'capture' ? '（实时截取画面）' : '（项目预览图）';
+        const presetNote = result.preset
+          ? '，并已自动保存为预设（可在“播放器”里加入列表）'
+          : result.presetError ? `，但预设保存失败：${result.presetError}` : '';
         return sendJson(res, 200, {
           ok: true,
           title: selected.title,
@@ -325,9 +413,11 @@ export async function startPicker(argv = []) {
           mode: result.palette.mode,
           injected: result.injected,
           sourceKind,
+          preset: result.preset ? { id: result.preset.id, title: result.preset.title, created: result.presetCreated } : null,
+          presetError: result.presetError || null,
           note: result.injected
-            ? `壁纸已应用${kindNote}，玻璃配色已更新；原生强调色在下次启动 Codex 后生效。`
-            : `壁纸和配色已保存${kindNote}；请通过桌面 Codex 图标启动带壁纸的 Codex。`,
+            ? `壁纸已应用${kindNote}，玻璃配色已更新${presetNote}；原生强调色在下次启动 Codex 后生效。`
+            : `壁纸和配色已保存${kindNote}${presetNote}；请通过桌面 Codex 图标启动带壁纸的 Codex。`,
         });
       }
       if (req.method === 'POST' && url.pathname === '/api/quit') {

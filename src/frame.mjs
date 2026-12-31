@@ -28,24 +28,31 @@ function vf(width) {
 }
 
 /**
+ * Render a wallpaper's two files from an image or a video frame. The full copy
+ * keeps native captures up to WebWallGL's 8192 px single-frame limit; the CSS
+ * copy stays 2560 wide to keep injected payload small. Preset snapshots use the
+ * same function so their image hash matches a later apply exactly.
+ */
+export function renderWallpaperFiles(input, { at = 3, full, inject } = {}) {
+  if (!existsSync(input)) throw new Error(`找不到文件：${input}`);
+  if (!full || !inject) throw new Error('缺少壁纸输出路径。');
+  const fromVideo = isVideo(input);
+  const base = ['-y', ...(fromVideo ? ['-ss', String(at)] : []), '-i', input, '-frames:v', '1'];
+  run([...base, '-vf', vf(8192), '-q:v', '2', full]);
+  run(['-y', '-i', full, '-frames:v', '1', '-vf', vf(2560), '-q:v', '4', inject]);
+  return { source: basename(input), at: fromVideo ? Number(at) : null };
+}
+
+/**
  * Turn an image or a video (one frame at `at` seconds) into the lite wallpaper.
  * Produces:
  *   data/wallpaper.jpg         - full-size frame used for analysis and previews
- *   data/wallpaper.inject.jpg  - CSS copy generated for the display's physical
- *                                pixels (2.5K wide by default; never upscaled)
+ *   data/wallpaper.inject.jpg  - CSS copy for the injected display size
  */
 export function setWallpaper(input, { at = 3 } = {}) {
-  if (!existsSync(input)) throw new Error(`找不到文件：${input}`);
   ensureDataDir();
   const full = dataPath('wallpaper.jpg');
   const inject = dataPath('wallpaper.inject.jpg');
-  const fromVideo = isVideo(input);
-  const base = ['-y', ...(fromVideo ? ['-ss', String(at)] : []), '-i', input, '-frames:v', '1'];
-  // Keep native captures up to WebWallGL's 8192 px single-frame limit. The old
-  // 2560/1600 caps left a 1602-px scene capture almost untouched while giving
-  // the injected CSS a 1600-px copy for a 2560-px physical display, so Codex
-  // softened it. The CSS copy stays 2560 wide to keep injected payload small.
-  run([...base, '-vf', vf(8192), '-q:v', '2', full]);
-  run(['-y', '-i', full, '-frames:v', '1', '-vf', vf(2560), '-q:v', '4', inject]);
-  return { source: basename(input), at: fromVideo ? Number(at) : null, image: full, injectImage: inject };
+  const info = renderWallpaperFiles(input, { at, full, inject });
+  return { ...info, image: full, injectImage: inject };
 }

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { applyCss, portOpen } from './cdp.mjs';
 import { buildCss } from './css.mjs';
 import { codexProfile, findCodex } from './paths.mjs';
+import { rotateForLaunch } from './presets.mjs';
 import { loadState } from './state.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -37,7 +38,7 @@ function startAgent(port) {
 
 async function run() {
   const args = parseArgs(process.argv.slice(2));
-  const state = loadState();
+  let state = loadState();
   if (!state) { console.error('尚未设置壁纸，请先运行 set <图片或视频>。'); process.exitCode = 1; return; }
   const port = args.port ?? state.port ?? 9335;
 
@@ -61,6 +62,19 @@ async function run() {
     }
     stopCodex();
     await sleep(1200);
+  }
+
+  // This is a fresh Codex launch (not the "already running" refresh above), so
+  // the optional player advances here before Codex reads its native theme.
+  try {
+    const picked = await rotateForLaunch();
+    if (picked) {
+      state = picked.state;
+      console.log(`播放器：切换到预设《${picked.preset.title || picked.preset.id}》。`);
+      if (picked.themeError) console.warn(`播放器已切换壁纸，但写入原生配色失败：${picked.themeError}`);
+    }
+  } catch (error) {
+    console.warn(`播放器轮换失败，继续使用当前壁纸：${error.message}`);
   }
 
   startAgent(port);

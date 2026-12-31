@@ -12,6 +12,10 @@
   #app { display:grid; grid-template-columns: 360px 1fr; height:100vh; }
   aside { display:flex; flex-direction:column; min-height:0; background:var(--panel); border-right:1px solid var(--line); }
   .brand { padding:18px 18px 12px; }
+  .brand-head { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .player-open { flex:none; padding:4px 10px; border:1px solid rgba(226,151,101,.5); background:rgba(226,151,101,.10); border-radius:99px; color:var(--accent); font-size:11px; cursor:pointer; white-space:nowrap; }
+  .player-open:hover { background:rgba(226,151,101,.18); }
+  .player-open.on { background:var(--accent); border-color:var(--accent); color:#1a120b; font-weight:650; }
   .brand h1 { margin:0; font-size:20px; font-weight:650; letter-spacing:.2px; }
   .brand h1 span { color:var(--accent); font-size:12px; font-weight:600; margin-left:6px; letter-spacing:0; }
   .brand p { margin:4px 0 0; color:var(--muted); font-size:12px; }
@@ -116,6 +120,40 @@
   footer { padding:8px 28px 14px; color:#6c7178; font-size:11px; display:flex; justify-content:space-between; gap:16px; }
   footer button { border:0; background:none; color:#8c9299; cursor:pointer; text-decoration:underline; padding:0; }
   a { color:var(--accent); }
+  .player-modal { position:fixed; inset:0; z-index:50; display:flex; align-items:center; justify-content:center; padding:24px; background:rgba(5,6,8,.72); -webkit-backdrop-filter:blur(5px); backdrop-filter:blur(5px); }
+  .player-card { width:min(820px, 100%); max-height:min(84vh, 780px); display:flex; flex-direction:column; gap:11px; padding:18px 20px 16px; background:#171a1e; border:1px solid #3a4048; border-radius:14px; box-shadow:0 24px 80px rgba(0,0,0,.55); overflow:hidden; }
+  .player-head { display:flex; justify-content:space-between; align-items:flex-start; gap:14px; }
+  .player-head h2 { margin:0; font-size:18px; font-weight:650; }
+  .player-head .hint { margin:5px 0 0; max-width:650px; }
+  .player-head .mini-btn { flex:none; }
+  .player-controls { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:10px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+  .player-enable { display:inline-flex; align-items:center; gap:7px; font-size:13px; cursor:pointer; user-select:none; }
+  .player-enable input { accent-color:var(--accent); width:15px; height:15px; }
+  .player-status { color:var(--muted); font-size:12px; min-height:18px; }
+  .player-status.warn { color:var(--danger); }
+  .player-message { color:#d8dadd; font-size:12px; min-height:16px; margin-top:-5px; }
+  .player-message.error { color:var(--danger); }
+  .player-presets { overflow:auto; flex:1; min-height:0; display:flex; flex-direction:column; gap:6px; padding-right:2px; }
+  .preset-row { display:flex; align-items:center; gap:10px; padding:9px 10px; background:#1d2025; border:1px solid var(--line); border-radius:9px; }
+  .preset-row.included { border-color:rgba(226,151,101,.35); }
+  .preset-check { flex:none; display:flex; align-items:center; }
+  .preset-check input { accent-color:var(--accent); width:15px; height:15px; }
+  .preset-main { flex:1; min-width:0; }
+  .preset-title { font-size:13px; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .preset-title .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
+  .preset-meta { color:var(--muted); font-size:11px; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tag { font-size:10px; border-radius:99px; padding:1px 7px; background:#2a2e34; color:var(--muted); flex:none; }
+  .tag.current { background:rgba(139,219,152,.14); color:#9ad9a5; }
+  .tag.played { background:rgba(154,160,166,.14); color:#aeb4bb; }
+  .tag.order { min-width:22px; text-align:center; background:rgba(226,151,101,.16); color:var(--accent); font-variant-numeric:tabular-nums; }
+  .preset-actions { display:flex; align-items:center; gap:5px; flex:none; }
+  .pmini { border:1px solid var(--line); background:#202327; color:#c8ccd1; border-radius:6px; padding:3px 7px; font-size:11px; cursor:pointer; }
+  .pmini:hover:not(:disabled) { background:#292d33; }
+  .pmini:disabled { opacity:.35; cursor:default; }
+  .pmini.danger { color:var(--danger); }
+  .player-empty { color:var(--muted); font-size:12px; padding:20px 4px; text-align:center; }
+  .player-card > .hint { margin:0; }
+  @media (max-width: 720px) { .preset-row { flex-wrap:wrap; } .preset-actions { width:100%; justify-content:flex-end; } }
   @media (max-width: 900px) { #app { grid-template-columns: 280px 1fr; } }
 </style>
 </head>
@@ -123,7 +161,10 @@
 <div id="app">
   <aside>
     <div class="brand">
-      <h1>Codex 壁纸 <span>lite</span></h1>
+      <div class="brand-head">
+        <h1>Codex 壁纸 <span>lite</span></h1>
+        <button id="open-player" class="player-open" type="button">播放器</button>
+      </div>
       <p>从你已下载的 Wallpaper Engine 壁纸里选一张</p>
     </div>
     <input id="search" type="search" placeholder="搜索标题…" autocomplete="off">
@@ -209,10 +250,29 @@
       </div>
     </div>
     <footer>
-      <span>视频取原始帧；场景按原生分辨率截取并隐藏日期/文字层，网页在独立窗口运行。组件默认关闭，不常驻引擎。</span>
+      <span>视频取原始帧；场景按原生分辨率截取并隐藏日期/文字层，网页在独立窗口运行。应用会自动保存预设，左上角“播放器”设置轮换列表；组件默认关闭，不常驻引擎。</span>
       <button id="quit">关闭选择器</button>
     </footer>
   </main>
+</div>
+<div id="player-modal" class="player-modal hidden" role="dialog" aria-modal="true" aria-labelledby="player-title">
+  <div class="player-card">
+    <div class="player-head">
+      <div>
+        <h2 id="player-title">壁纸播放器</h2>
+        <p class="hint">启用后，每次通过桌面 Codex 图标启动时，会换成列表里下一张还没播放过的预设；全部播完后从头循环。</p>
+      </div>
+      <button id="player-close" class="mini-btn" type="button">关闭</button>
+    </div>
+    <div class="player-controls">
+      <label class="player-enable"><input id="player-enabled" type="checkbox"> 启动 Codex 时自动轮换</label>
+      <button id="player-reset" class="mini-btn" type="button">重置播放进度</button>
+    </div>
+    <div id="player-status" class="player-status"></div>
+    <div id="player-message" class="player-message"></div>
+    <div id="player-presets" class="player-presets"></div>
+    <p class="hint">每次应用壁纸会自动保存为预设；勾选加入列表，列表顺序就是播放顺序。只有带壁纸的桌面图标/launch 启动会轮换。</p>
+  </div>
 </div>
 <script>
 const token = new URLSearchParams(location.search).get('token') || '';
@@ -229,6 +289,12 @@ const panXInput = $('#pan-x');
 const panYInput = $('#pan-y');
 const panXVal = $('#pan-x-val');
 const panYVal = $('#pan-y-val');
+const playerModal = $('#player-modal');
+const openPlayerBtn = $('#open-player');
+const playerEnabledInput = $('#player-enabled');
+const playerStatusEl = $('#player-status');
+const playerMessageEl = $('#player-message');
+const playerPresetsEl = $('#player-presets');
 
 const DEFAULT_CODEX_WINDOW = {
   available: false, width: 1440, height: 900, theme: 'light', sidebarRatio: 0.19,
@@ -243,7 +309,13 @@ let stillReady = false, panX = 50, panY = 50, panDrag = null;
 let codexWindow = { ...DEFAULT_CODEX_WINDOW };
 let codexWindowLoaded = false, codexWindowLoading = false;
 
+let playerData = { enabled: false, list: [], played: [] };
+let presetsForPlayer = [];
+let playerActivePreset = null;
+let playerBusy = false, playerDataSeq = 0;
+
 const TYPE_LABEL = { video: '视频', scene: '场景', web: '网页', application: '应用', other: '其他' };
+const PRESET_KIND_LABEL = { ...TYPE_LABEL, image: '图片', preview: '预览图' };
 
 function typeLabel(type) { return TYPE_LABEL[type] || type || '壁纸'; }
 function isLiveType(it) { return Boolean(it && (it.type === 'scene' || it.type === 'web')); }
@@ -373,6 +445,232 @@ function renderList(filter = '') {
     b.querySelector('img').onerror = (e) => { e.target.outerHTML = '<div class="noimg">无预览</div>'; };
     b.onclick = () => select(it);
     list.appendChild(b);
+  }
+}
+
+function updatePlayerBadge() {
+  openPlayerBtn.classList.toggle('on', playerData.enabled);
+  openPlayerBtn.textContent = playerData.enabled ? '播放器 · 启用' : '播放器';
+  openPlayerBtn.title = playerData.enabled ? '播放器已启用，点击管理列表' : '设置壁纸播放器';
+}
+
+function setPlayerMessage(text, error = false) {
+  playerMessageEl.textContent = text || '';
+  playerMessageEl.classList.toggle('error', Boolean(error));
+}
+
+function presetKindLabel(kind) {
+  return PRESET_KIND_LABEL[kind] || kind || '壁纸';
+}
+
+function formatPresetDate(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+async function refreshPlayerData() {
+  const seq = ++playerDataSeq;
+  const res = await fetch(api('api/player'));
+  const data = await res.json().catch(() => ({}));
+  if (seq !== playerDataSeq) return null;
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  playerData = {
+    enabled: data.enabled === true,
+    list: Array.isArray(data.list) ? data.list.filter((id) => typeof id === 'string') : [],
+    played: Array.isArray(data.played) ? data.played.filter((id) => typeof id === 'string') : [],
+  };
+  presetsForPlayer = Array.isArray(data.presets) ? data.presets : [];
+  playerActivePreset = typeof data.activePreset === 'string' ? data.activePreset : null;
+  updatePlayerBadge();
+  return data;
+}
+
+function renderPlayerPanel() {
+  playerEnabledInput.checked = playerData.enabled;
+  const includedSet = new Set(playerData.list);
+  const byId = new Map(presetsForPlayer.map((preset) => [preset.id, preset]));
+  const includedRows = [];
+  playerData.list.forEach((id, index) => {
+    const preset = byId.get(id);
+    if (preset) includedRows.push({ preset, index: index + 1, included: true });
+  });
+  const otherRows = presetsForPlayer
+    .filter((preset) => !includedSet.has(preset.id))
+    .map((preset) => ({ preset, index: 0, included: false }));
+  const rows = [...includedRows, ...otherRows];
+  const includedCount = includedRows.length;
+  const playedCount = playerData.played.filter((id) => includedSet.has(id) && byId.has(id)).length;
+
+  playerStatusEl.classList.remove('warn');
+  if (!presetsForPlayer.length) {
+    playerStatusEl.textContent = '还没有预设。先在左侧选壁纸并应用，每张都会自动保存为预设。';
+    playerPresetsEl.innerHTML = '<div class="player-empty">应用一张壁纸后，这里会出现它的预设。</div>';
+    return;
+  }
+  if (!playerData.enabled) {
+    playerStatusEl.textContent = `已保存 ${presetsForPlayer.length} 个预设。启用后，每次通过桌面图标启动 Codex 会播放下一张；列表顺序就是播放顺序。`;
+  } else if (!includedCount) {
+    playerStatusEl.textContent = '播放器已启用，但列表为空；请勾选至少一张预设。';
+    playerStatusEl.classList.add('warn');
+  } else {
+    const progress = playedCount >= includedCount
+      ? '本周期已全部播放，下次启动会从头循环。'
+      : `本周期已播放 ${playedCount}/${includedCount}，下次启动会播放下一张未播放的预设。`;
+    playerStatusEl.textContent = `播放器已启用 · 列表 ${includedCount} 张 · ${progress}`;
+  }
+
+  playerPresetsEl.innerHTML = rows.map(({ preset, index, included }) => {
+    const tags = [];
+    if (included) tags.push(`<span class="tag order">#${index}</span>`);
+    if (preset.id === playerActivePreset) tags.push('<span class="tag current">当前</span>');
+    if (included && playerData.played.includes(preset.id)) tags.push('<span class="tag played">已播放</span>');
+    const bits = [presetKindLabel(preset.kind)];
+    const at = Number(preset.at);
+    if (preset.at !== null && preset.at !== undefined && Number.isFinite(at)) bits.push(`${at.toFixed(1)} 秒`);
+    const date = formatPresetDate(preset.createdAt);
+    if (date) bits.push(date);
+    bits.push(`位置 ${Math.round(Number(preset.panX) || 0)}% / ${Math.round(Number(preset.panY) || 0)}%`);
+    const title = escapeHtml(preset.title || '未命名壁纸');
+    return `<div class="preset-row${included ? ' included' : ''}" data-id="${escapeHtml(preset.id)}">
+      <label class="preset-check"><input type="checkbox" data-player-action="toggle"${included ? ' checked' : ''} aria-label="加入播放列表：${title}"></label>
+      <div class="preset-main">
+        <div class="preset-title"><span class="name" title="${title}">${title}</span>${tags.join('')}</div>
+        <div class="preset-meta">${escapeHtml(bits.join(' · '))}</div>
+      </div>
+      <div class="preset-actions">
+        ${included ? `<button class="pmini" type="button" data-player-action="up"${index <= 1 ? ' disabled' : ''} aria-label="上移">↑</button>
+          <button class="pmini" type="button" data-player-action="down"${index >= includedCount ? ' disabled' : ''} aria-label="下移">↓</button>` : ''}
+        <button class="pmini" type="button" data-player-action="apply">设为当前</button>
+        <button class="pmini danger" type="button" data-player-action="delete">删除</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function openPlayerModal() {
+  playerModal.classList.remove('hidden');
+  setPlayerMessage('');
+  playerStatusEl.textContent = '';
+  playerStatusEl.classList.remove('warn');
+  playerPresetsEl.innerHTML = '<div class="player-empty">正在读取预设…</div>';
+  playerEnabledInput.disabled = true;
+  try { $('#player-close').focus(); } catch (error) {}
+  try {
+    await refreshPlayerData();
+    renderPlayerPanel();
+  } catch (error) {
+    playerStatusEl.textContent = '读取播放器设置失败。';
+    playerStatusEl.classList.add('warn');
+    setPlayerMessage(error.message, true);
+    playerPresetsEl.innerHTML = '<div class="player-empty">无法读取预设。</div>';
+  } finally {
+    playerEnabledInput.disabled = false;
+  }
+}
+
+function closePlayerModal() {
+  playerModal.classList.add('hidden');
+}
+
+async function savePlayerConfig(enabled, list, message = '播放器设置已保存。') {
+  if (playerBusy) return;
+  playerBusy = true;
+  playerEnabledInput.disabled = true;
+  try {
+    const res = await fetch(api('api/player/config'), {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ enabled, list }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    playerData = {
+      enabled: data.player?.enabled === true,
+      list: Array.isArray(data.player?.list) ? data.player.list : [],
+      played: Array.isArray(data.player?.played) ? data.player.played : [],
+    };
+    setPlayerMessage(message);
+  } catch (error) {
+    setPlayerMessage('保存失败：' + error.message, true);
+    try { await refreshPlayerData(); } catch (refreshError) {}
+  } finally {
+    playerBusy = false;
+    playerEnabledInput.disabled = false;
+    updatePlayerBadge();
+    renderPlayerPanel();
+  }
+}
+
+async function resetPlayerProgress() {
+  if (playerBusy) return;
+  playerBusy = true;
+  playerEnabledInput.disabled = true;
+  try {
+    const res = await fetch(api('api/player/reset'), { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    playerData = {
+      enabled: data.player?.enabled === true,
+      list: Array.isArray(data.player?.list) ? data.player.list : [],
+      played: Array.isArray(data.player?.played) ? data.player.played : [],
+    };
+    setPlayerMessage('播放进度已重置，下一次启动会从列表开头开始。');
+  } catch (error) {
+    setPlayerMessage('重置失败：' + error.message, true);
+  } finally {
+    playerBusy = false;
+    playerEnabledInput.disabled = false;
+    updatePlayerBadge();
+    renderPlayerPanel();
+  }
+}
+
+async function applyPlayerPreset(id) {
+  if (playerBusy) return;
+  playerBusy = true;
+  playerEnabledInput.disabled = true;
+  try {
+    const res = await fetch(api('api/presets/activate'), {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    setPlayerMessage(data.note || '已切换到预设。');
+    await refreshPlayerData();
+  } catch (error) {
+    setPlayerMessage('切换失败：' + error.message, true);
+  } finally {
+    playerBusy = false;
+    playerEnabledInput.disabled = false;
+    updatePlayerBadge();
+    renderPlayerPanel();
+  }
+}
+
+async function deletePlayerPreset(id, title) {
+  if (playerBusy) return;
+  if (!window.confirm(`删除预设《${title || '未命名壁纸'}》？此操作会删除保存的图片副本。`)) return;
+  playerBusy = true;
+  playerEnabledInput.disabled = true;
+  try {
+    const res = await fetch(api('api/presets/delete'), {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    setPlayerMessage(`已删除预设《${data.title || title || ''}》。`);
+    await refreshPlayerData();
+  } catch (error) {
+    setPlayerMessage('删除失败：' + error.message, true);
+    try { await refreshPlayerData(); } catch (refreshError) {}
+  } finally {
+    playerBusy = false;
+    playerEnabledInput.disabled = false;
+    updatePlayerBadge();
+    renderPlayerPanel();
   }
 }
 
@@ -652,31 +950,38 @@ async function captureLive() {
   setLiveStatus(type === 'scene' ? '正在按原生分辨率渲染当前画面…' : '正在按 2 倍分辨率截取当前画面…');
   try {
     let sizeText = '';
+    let presetSaved = false;
+    let presetError = '';
     if (type === 'scene') {
       const shot = await requestSceneCapture();
       if (seq !== liveSeq) return;
-      const res = await fetch(api('api/live-capture-upload', `&id=${encodeURIComponent(selected.id)}`), {
+      const res = await fetch(api('api/live-capture-upload', `&id=${encodeURIComponent(selected.id)}&panX=${encodeURIComponent(panX)}&panY=${encodeURIComponent(panY)}`), {
         method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: shot.buffer,
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
       sizeText = `${shot.width}×${shot.height}`;
+      presetSaved = Boolean(body.preset);
+      presetError = body.presetError || '';
     } else {
       const res = await fetch(api('api/live-capture'), {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ id: selected.id, rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height } }),
+        body: JSON.stringify({ id: selected.id, rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height }, panX, panY }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+      presetSaved = Boolean(body.preset);
+      presetError = body.presetError || '';
     }
     if (seq !== liveSeq) return;
     captured = true;
     allowPreview = false;
     selected.hasCapture = true;
     stopLiveFrame();
+    const presetNote = presetSaved ? '，并已自动保存为预设' : presetError ? `，但预设保存失败：${presetError}` : '';
     $('#note').textContent = type === 'scene'
-      ? `已按 ${sizeText} 原分辨率截取，日期/时钟/文字层已关闭；点“应用为 Codex 壁纸”即可，也可以重新实时运行再截取。`
-      : '已截取当前画面（2 倍分辨率）；点“应用为 Codex 壁纸”即可，也可以重新实时运行再截取。';
+      ? `已按 ${sizeText} 原分辨率截取，日期/时钟/文字层已关闭${presetNote}；点“应用为 Codex 壁纸”可用当前裁切更新该预设，也可以重新实时运行再截取。`
+      : `已截取当前画面（2 倍分辨率）${presetNote}；点“应用为 Codex 壁纸”可用当前裁切更新该预设，也可以重新实时运行再截取。`;
     showStatic();
     updateApplyState();
     setLiveStatus(type === 'scene' ? '已按原生分辨率截取当前画面。' : '已截取当前画面。');
@@ -797,6 +1102,48 @@ $('#pan-reset').addEventListener('click', () => setPan(50, 50));
 $('#toggle-mock').addEventListener('change', (e) => placeBox.classList.toggle('hide-mock', !e.target.checked));
 $('#refresh-window').addEventListener('click', () => refreshCodexWindow());
 
+openPlayerBtn.addEventListener('click', openPlayerModal);
+$('#player-close').addEventListener('click', closePlayerModal);
+playerModal.addEventListener('click', (e) => { if (e.target === playerModal) closePlayerModal(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !playerModal.classList.contains('hidden')) closePlayerModal();
+});
+playerEnabledInput.addEventListener('change', (e) => { savePlayerConfig(e.target.checked, playerData.list); });
+$('#player-reset').addEventListener('click', () => resetPlayerProgress());
+playerPresetsEl.addEventListener('change', (e) => {
+  const input = e.target.closest('input[data-player-action="toggle"]');
+  if (!input || playerBusy) return;
+  const row = input.closest('.preset-row');
+  const id = row?.dataset.id;
+  if (!id) return;
+  let list = playerData.list.slice();
+  if (input.checked) {
+    if (!list.includes(id)) list.push(id);
+  } else {
+    list = list.filter((item) => item !== id);
+  }
+  savePlayerConfig(playerData.enabled, list);
+});
+playerPresetsEl.addEventListener('click', (e) => {
+  const button = e.target.closest('button[data-player-action]');
+  if (!button || playerBusy) return;
+  const row = button.closest('.preset-row');
+  const id = row?.dataset.id;
+  if (!id) return;
+  const action = button.dataset.playerAction;
+  const preset = presetsForPlayer.find((item) => item.id === id);
+  if (action === 'apply') { applyPlayerPreset(id); return; }
+  if (action === 'delete') { deletePlayerPreset(id, preset?.title || ''); return; }
+  if (action === 'up' || action === 'down') {
+    const list = playerData.list.slice();
+    const index = list.indexOf(id);
+    const target = index + (action === 'up' ? -1 : 1);
+    if (index < 0 || target < 0 || target >= list.length) return;
+    [list[index], list[target]] = [list[target], list[index]];
+    savePlayerConfig(playerData.enabled, list, '播放顺序已更新。');
+  }
+});
+
 codexView.addEventListener('pointerdown', (e) => {
   if (!selected || !stillReady || liveActive || e.button !== 0) return;
   const rect = codexView.getBoundingClientRect();
@@ -884,6 +1231,7 @@ $('#quit').addEventListener('click', async () => {
     $('#list').innerHTML = `<div class="empty">读取壁纸库失败：${escapeHtml(e.message)}</div>`;
   }
 })();
+refreshPlayerData().catch(() => {});
 </script>
 </body>
 </html>

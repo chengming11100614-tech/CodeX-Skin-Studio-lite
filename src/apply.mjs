@@ -3,6 +3,7 @@ import { applyNativeTheme } from './codex-config.mjs';
 import { buildCss } from './css.mjs';
 import { setWallpaper } from './frame.mjs';
 import { analyze } from './palette.mjs';
+import { savePresetFromState } from './presets.mjs';
 import { DEFAULTS, clampPercent, loadState, saveState } from './state.mjs';
 
 /**
@@ -32,6 +33,27 @@ export async function applyWallpaper(input, options = {}) {
   // A new wallpaper gets its own automatic tint unless the caller picked one explicitly.
   if (!options.tint || options.tint === 'auto') delete state.tint;
   else state.tint = String(options.tint);
+
+  // Every applied still becomes a saved preset. The player rotates these
+  // snapshots later without needing the original scene/video to still match.
+  let preset = null;
+  let presetCreated = false;
+  let presetError = null;
+  if (options.savePreset !== false) {
+    try {
+      const saved = savePresetFromState(state, {
+        title: options.presetTitle,
+        kind: options.presetKind || (frame.at === null ? 'image' : 'video'),
+      });
+      preset = saved.preset;
+      presetCreated = saved.created;
+      state.activePreset = preset.id;
+    } catch (error) {
+      presetError = error.message;
+      delete state.activePreset;
+    }
+  }
+
   saveState(state);
   const native = applyNativeTheme(palette);
   let injected = false;
@@ -41,5 +63,5 @@ export async function applyWallpaper(input, options = {}) {
     injected = result.applied;
     title = result.title || '';
   }
-  return { state, frame, palette, native, injected, title };
+  return { state, frame, palette, native, injected, title, preset, presetCreated, presetError };
 }
