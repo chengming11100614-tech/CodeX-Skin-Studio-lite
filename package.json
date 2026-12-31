@@ -1,7 +1,7 @@
 {
   "name": "codex-skin-studio-lite",
-  "version": "0.2.0",
-  "description": "A lightweight still-image wallpaper + auto color theme for the Codex desktop app on Windows. The picker can temporarily preview Scene/Web wallpapers and capture a frame; no resident scene runtime or manager window.",
+  "version": "0.3.0",
+  "description": "A lightweight still-image wallpaper + auto color theme for the Codex desktop app on Windows. The picker can temporarily preview Scene/Web wallpapers, capture scenes at native resolution, and hide date/text layers; no resident scene runtime or manager window.",
   "type": "module",
   "bin": {
     "codex-skin-lite": "bin/codex-skin-lite.mjs"

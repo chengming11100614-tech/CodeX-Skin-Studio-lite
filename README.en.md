@@ -25,11 +25,11 @@ This is an extremely small derivative of [Codex Skin Studio](https://github.com/
 - Derive accent/surface/ink plus `glassTint` / `scrimTint` from the image and write the native theme into `%USERPROFILE%\.codex\config.toml` under `[desktop]` (`appearanceTheme`, `appearanceLightChromeTheme`, `appearanceDarkChromeTheme`). The official Start Menu entry also gets this palette.
 - Picking a new wallpaper automatically re-derives the glass tint, scrim tint and native theme. Use `--tint #rrggbb` to override the glass colour, or `--tint auto` to go back to automatic.
 - The desktop `Codex` shortcut is rewritten to invoke the official `ChatGPT.exe` with a local debugging port and a hidden VBS launcher. The original shortcut is backed up as `Codex.lnk.codex-lite-backup`.
-- `install` also adds a **Codex 换壁纸** desktop icon. The picker opens in its own Edge/Chrome window (a throwaway browser profile, not a tab in your everyday browser) and lists your **downloaded Wallpaper Engine wallpapers**. Video projects use a frame slider; scene projects can be started with WebWallGL inside that picker window, paused when they reach the state you want, then captured; web projects run in a sandboxed iframe on a separate local origin so you can interact and capture the current frame. SceneScript, particles and boolean user components are off by default in scene previews. **What goes into Codex is only the captured image — no Wallpaper Engine components are loaded or applied there, and Wallpaper Engine itself never needs to start.** “使用预览图” (use preview image) is always available as a fallback.
-- **Other views and extra windows**: Space, Dots, plugins, code review and other views inside the same app shell also receive a translucent, wallpaper-tinted surface via overridden Codex surface tokens; detached Codex windows receive the same injected CSS.
+- `install` also adds a **Codex 换壁纸** desktop icon. The picker opens in its own Edge/Chrome window (a throwaway browser profile, not a tab in your everyday browser) and lists your **downloaded Wallpaper Engine wallpapers**. Video projects use a frame slider; scene projects can be started with WebWallGL inside that picker window, paused when they reach the state you want, then captured; web projects run in a sandboxed iframe on a separate local origin so you can interact and capture the current frame. Scene previews automatically disable SceneScript, particles and boolean components, hide date/clock/signature text layers, and capture a single frame through WebWallGL at the **scene's native resolution** (for example 3840×2160 instead of the picker window's 1600×900). Web projects can be captured at 2× the preview pixel size. **What goes into Codex is only the captured image — no Wallpaper Engine components are loaded or applied there, and Wallpaper Engine itself never needs to start.** “使用预览图” (use preview image) is always available as a fallback.
+- **Other views and extra windows**: Space, Dot chat, plugins, code review and other views also receive translucent, wallpaper-tinted surfaces. Surface/background CSS tokens are overridden at the app's root layers, so Dot's standalone full-window view no longer depends on `[data-app-shell-main-surface]`; detached Codex windows receive the same injected CSS.
 - **Calmer input bar**: looping CSS animations inside the composer, Codex loading shimmers and the keyboard-navigation ring animation are disabled, so no progress-bar-like strip flashes on the glass input.
 - A tiny background agent keeps the CSS injected across all open Codex app windows while the skinned Codex is running and exits when the port closes.
-- **Memory**: the resident footprint is one Node agent, about **45–55 MB** working set on Windows (a little more with additional Codex windows); there is no resident video player, scene renderer, manager window or tray app. The picker starts a temporary Edge/Chrome window and loads WebWallGL only while you are choosing a wallpaper.
+- **Memory**: the resident footprint is one Node agent, about **45–55 MB** working set on Windows (a little more with additional Codex windows and with the 2.5K CSS copy); there is no resident video player, scene renderer, manager window or tray app. The picker starts a temporary Edge/Chrome window and loads WebWallGL only while you are choosing a wallpaper.
 
 ## Requirements
 
@@ -37,7 +37,7 @@ This is an extremely small derivative of [Codex Skin Studio](https://github.com/
 - Microsoft Store Codex app (`OpenAI.Codex`)
 - Node.js 22.12+
 - ffmpeg in `PATH` (or `FFMPEG` env var)
-- Optional: Chrome or Edge for live scene/web preview and capture (without it, the picker falls back to your default browser and only video frames/preview images are usable)
+- Optional: Chrome or Edge for the managed live-preview window and web capture (without it, the picker falls back to your default browser; scenes and preview images still work there, but live web capture does not)
 - Optional: a Wallpaper Engine install, only for reading downloaded projects with the picker (you can also `set` an image or video directly)
 
 ## Install
@@ -61,20 +61,20 @@ node bin/codex-skin-lite.mjs install
 # 3) double-click the desktop Codex icon
 ```
 
-`set` writes the image into `data/`, derives the palette (including the coloured glass tint), updates `config.toml`, and refreshes the running window if the port is already open. The glass tint changes immediately; the native theme is read on the next Codex start.
+`set` writes the image into `data/`, derives the palette (including the coloured glass tint), updates `config.toml`, and refreshes the running window if the port is already open. The full copy supports up to 8192 px wide and the CSS copy is generated at up to 2560 px wide; neither is upscaled. The glass tint changes immediately; the native theme is read on the next Codex start.
 
 ### Changing the wallpaper
 
 Use the **Codex 换壁纸** desktop icon (created by `install`), or run `node bin/codex-skin-lite.mjs pick`. The picker opens in its **own Chrome/Edge window** using a temporary browser profile. It lists projects found under `steamapps\workshop\content\431960` and `wallpaper_engine\projects` and searches by title; video, scene, web and other projects are all listed.
 
 - **Video**: a time slider and live frame previews. Frames come from the raw video file, so engine overlays are absent.
-- **Scene**: press “实时运行” (Run live). The bundled WebWallGL loads the scene inside the picker window — no Wallpaper Engine process is started. Let it reach the state you want, optionally press “暂停” (Pause), then press “截取当前画面” (Capture frame). SceneScript, particles and boolean user properties are disabled in the preview, and scene audio is muted. If loading fails, press “使用预览图” (Use preview image).
-- **Web**: press “实时运行”. The project runs in a sandboxed iframe on a separate local origin; click, drag and wait as you like. A web page cannot be truly paused, so “截取当前画面” freezes the current moment. Projects that need iCUE, a Wallpaper Engine browser environment or external APIs may stay blank or hang; use the preview image fallback in that case.
+- **Scene**: press “实时运行” (Run live). The bundled WebWallGL loads the scene inside the picker window — no Wallpaper Engine process is started. Let it reach the state you want, optionally press “暂停” (Pause), then press “截取当前画面” (Capture frame). The preview disables SceneScript, particles, scene audio and boolean user properties, and hides all text layers (date, clock, signature, watermark, etc.). Capture is rendered as a single frame by WebWallGL at the **scene's native resolution** (e.g. 3840×2160), independent of the picker window or display size. If loading fails, press “使用预览图” (Use preview image).
+- **Web**: press “实时运行”. The project runs in a sandboxed iframe on a separate local origin; click, drag and wait as you like. A web page cannot be truly paused, so “截取当前画面” freezes the current state at 2× the preview's pixel size (for example 1045×587 in the preview becomes 2090×1174). Projects that need iCUE, a Wallpaper Engine browser environment or external APIs may stay blank or hang; use the preview image fallback in that case.
 - **Use preview image**: any scene/web project can instead use its author preview (`preview.*`), which may contain baked-in components and may be low resolution.
 
 Applying a choice writes **one image** and recomputes the glass/scrim palette. If a skinned Codex is running, the sidebar/composer colours update immediately; the native theme is read on the next Codex start. The output is only an image plus palette — no scene components are applied, and nothing keeps running in Codex. If the list is empty, set `WALLPAPER_ENGINE_DIR` to your Wallpaper Engine install directory.
 
-The picker reads local project files, binds its Node server to a random `127.0.0.1` port with a one-time token, and exits when you press its close button (or after 30 idle minutes). Live capture needs Chrome/Edge; the picker opens a throwaway browser window with a temporary local debugging port that exists only while that window is open. Closing it closes the ports. ffmpeg/ffprobe are used only while picking frames.
+The picker reads local project files, binds its Node server to a random `127.0.0.1` port with a one-time token, and exits when you press its close button (or after 30 idle minutes). Web capture needs the managed Chrome/Edge window and its temporary local debugging port, which exists only while that window is open. Without a managed window the picker falls back to your default browser: scenes and preview images still work there, but live web capture does not. Closing the picker closes the ports. ffmpeg/ffprobe are used only while picking frames.
 
 ### Memory
 
@@ -109,7 +109,7 @@ node bin/codex-skin-lite.mjs uninstall [--purge]
 2. Average colour, luminance, and the most saturated colours produce the palette.
 3. Three keys inside the `[desktop]` table of `config.toml` are updated; a backup (`config.toml.codex-lite-backup`) is made once.
 4. The launcher starts the official `ChatGPT.exe` with `--remote-debugging-address=127.0.0.1 --remote-debugging-port=9335 --user-data-dir=<Codex profile>`.
-5. The agent injects a small stylesheet into every open Codex app window: fixed wallpaper (`body::before`), a tinted scrim (`body::after`), transparency for Codex's backing/fade layers, and DSH-style glass on the sidebar and composer. The blur lives on `::before` pseudo-elements so the panels do not become containing blocks for fixed-position Codex popovers. The transcript itself stays sharp. Surface/background CSS variables inside `[data-app-shell-main-surface]` are tinted so Space, Dots and other views are translucent too, and composer/loading/navigation shimmer animations are switched off.
+5. The agent injects a small stylesheet into every open Codex app window: fixed wallpaper (`body::before`), a tinted scrim (`body::after`), transparency for Codex's backing/fade layers, and DSH-style glass on the sidebar and composer. The blur lives on `::before` pseudo-elements so the panels do not become containing blocks for fixed-position Codex popovers. The transcript itself stays sharp. Surface/background CSS variables are overridden at the app's root layers (`:root`, `html`, `body`, `#root`), the app's `Renderer-*` root, nested `[data-theme]` scopes and shell layers, including Dot message background tokens, and the background utility classes used by Dot chat (`bg-surface`, `bg-background-primary`, `bg-background-dot-message`, etc.) are overridden directly. Space, Dot chat and other views are therefore translucent too, and composer/loading/navigation shimmer animations are switched off.
 6. The CSS is re-applied if a page reloads or a new app window appears; the agent exits when the port has been gone for 120 s. The picker uses WebWallGL and a separate local-origin iframe only while you run a preview and press capture; WebWallGL is never loaded in Codex or the resident agent.
 
 ### Why is a launcher still needed?
@@ -120,18 +120,18 @@ Codex has no plugin API. A stylesheet can only be added through Chromium's DevTo
 
 The debugging port binds to `127.0.0.1:9335` only, but CDP has **no authentication**: any local process can connect while the skinned Codex is running. Do not forward or tunnel the port. Closing the skinned Codex closes it.
 
-The picker starts a temporary Chrome/Edge window with a throwaway profile and a random localhost debugging port used only to capture the preview. That browser window and port end when the picker closes. Web wallpapers run in a sandboxed iframe on a separate local origin, so project scripts cannot read the picker's one-time token; scene previews run with SceneScript disabled. Do not expose the picker or its browser debugging port to other machines.
+The picker starts a temporary Chrome/Edge window with a throwaway profile and a random localhost debugging port used for web capture. Scene captures are rendered inside the picker page by WebWallGL and saved through the picker's one-time-token endpoint, without CDP screenshots. That browser window and port end when the picker closes. Web wallpapers run in a sandboxed iframe on a separate local origin, so project scripts cannot read the picker's one-time token; scene previews run with SceneScript disabled. Do not expose the picker or its browser debugging port to other machines.
 
 ## Known limits
 
 - Windows + Store Codex only.
 - What Codex displays is always a still image; no video playback and no live scene/web wallpaper in Codex. For continuous motion, use the full Skin Studio.
 - Scene/web previews depend on the project itself. Some scenes need extra Wallpaper Engine assets or unsupported WebGL features; some web projects depend on iCUE, external sign-in or browser APIs. They may be blank, fail or run slowly. Use “使用预览图” (preview image); that image may contain author-recorded components and may be low resolution.
-- Scene previews turn off SceneScript, particles and boolean user properties, but do not guarantee hiding every base texture/text layer. Only the captured image is written to Codex — no runnable components.
-- Live preview and capture need Chrome or Edge; without one the picker falls back to your default browser and only video frames/preview images are usable. An extra browser window is open while picking.
+- Scene previews turn off SceneScript, particles and boolean user properties, and hide all text layers. Date, clock or text baked into an image/video texture, or drawn by disabled scripts, cannot be removed. Only the captured image is written to Codex — no runnable components.
+- Live web capture needs the managed Chrome/Edge window; without one the picker falls back to your default browser, where scenes can still capture at native resolution but live web capture is unavailable. An extra browser window is open while picking.
 - A web page cannot be truly paused; capture freezes the moment you press the button.
 - The picker is a Chromium window launched by a Node server, not a native app; its servers run only while picking.
-- The translucent Space/Dots pages depend on Codex's current CSS variable names; a major Codex update may require updating `src/css.mjs`.
+- The translucent Space and Dot pages depend on Codex's current CSS variable names; a major Codex update may require updating `src/css.mjs`.
 - ffmpeg and ffprobe are required for frame extraction and image conversion.
 - Codex's embedded browser panel keeps its own opaque background.
 - Codex updates can change DOM class names. The selectors are deliberately broad (`[class*="backing-"]`, `[class*="footer-"][class*="shiftWithTranscript"]`, `[class*="content-fade-height"]`), but `src/css.mjs` may need an update.
@@ -150,7 +150,7 @@ The three appearance keys in `config.toml` are left in place; remove them or res
 
 Independent rewrite, inspired by (with one MIT-licensed runtime vendored directly):
 
-- **[WebWallGL](https://github.com/oneincase/webwallgl)** — oneincase, MIT. Browser-side Wallpaper Engine scene renderer. `vendor/webwallgl/webwallgl.global.min.js` and its MIT license are included verbatim and used only for the picker's temporary scene preview and capture. Loading, pausing and capturing are wired up in this project for the picker; the engine itself is not loaded by Codex or the resident agent.
+- **[WebWallGL](https://github.com/oneincase/webwallgl)** — oneincase, MIT. Browser-side Wallpaper Engine scene renderer. `vendor/webwallgl/webwallgl.global.min.js` and its MIT license are included verbatim and used only for the picker's temporary scene preview and capture. Loading, pausing and teardown use its public scene API; single-frame native-resolution capture and text-layer visibility use its editor runtime link. The engine itself is not loaded by Codex or the resident agent.
 - **[Codex Skin Studio](https://github.com/Howltan-Neo/Codex-Skin-Studio)** — Howltan-Neo, MIT. Local CDP injection and Codex's native appearance theme fields.
 - **[dsh-wallpaper-engine](https://github.com/elysia395/dsh-wallpaper-engine)** — elysia395, MIT. The glass recipe (`blur(16px) saturate(1.8) brightness(1.04) contrast(1.01)`), readability base, soft sheen/hairline edge, and the glass/scrim/blur/tint tuning model. Lite applies it to Codex's sidebar, composer and other views. Its WebWallGL renderer adapter was a reference for understanding the WebWallGL API; lite's own picker live page is separate.
 - **Codex Dynamic Skin** — CCDawn. The shared renderer used by Skin Studio; upstream lineage. Lite uses WebWallGL only for choosing a scene frame and still saves a still image.

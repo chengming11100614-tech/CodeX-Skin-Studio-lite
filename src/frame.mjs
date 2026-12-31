@@ -31,7 +31,8 @@ function vf(width) {
  * Turn an image or a video (one frame at `at` seconds) into the lite wallpaper.
  * Produces:
  *   data/wallpaper.jpg         - full-size frame used for analysis and previews
- *   data/wallpaper.inject.jpg  - smaller copy embedded into the injected CSS
+ *   data/wallpaper.inject.jpg  - CSS copy generated for the display's physical
+ *                                pixels (2.5K wide by default; never upscaled)
  */
 export function setWallpaper(input, { at = 3 } = {}) {
   if (!existsSync(input)) throw new Error(`找不到文件：${input}`);
@@ -40,7 +41,11 @@ export function setWallpaper(input, { at = 3 } = {}) {
   const inject = dataPath('wallpaper.inject.jpg');
   const fromVideo = isVideo(input);
   const base = ['-y', ...(fromVideo ? ['-ss', String(at)] : []), '-i', input, '-frames:v', '1'];
-  run([...base, '-vf', vf(2560), '-q:v', '3', full]);
-  run(['-y', '-i', full, '-frames:v', '1', '-vf', vf(1600), '-q:v', '5', inject]);
+  // Keep native captures up to WebWallGL's 8192 px single-frame limit. The old
+  // 2560/1600 caps left a 1602-px scene capture almost untouched while giving
+  // the injected CSS a 1600-px copy for a 2560-px physical display, so Codex
+  // softened it. The CSS copy stays 2560 wide to keep injected payload small.
+  run([...base, '-vf', vf(8192), '-q:v', '2', full]);
+  run(['-y', '-i', full, '-frames:v', '1', '-vf', vf(2560), '-q:v', '4', inject]);
   return { source: basename(input), at: fromVideo ? Number(at) : null, image: full, injectImage: inject };
 }

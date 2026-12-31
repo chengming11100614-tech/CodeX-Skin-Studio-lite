@@ -109,22 +109,41 @@ ${isDark ? 'main, aside { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.38); }' : ''}
   content: none !important;
   animation: none !important;
 }
-/* Other Codex views (Space, Dots, plugins, …) live in the same shell. Let the
-   wallpaper through their outer/inner surfaces too, and tint those surfaces
-   with the wallpaper palette instead of leaving them opaque black. */
-[data-app-shell-main-surface] {
+/* Other Codex views (Space, Dots, plugins, …) and detached/Dot windows do not
+   always sit inside [data-app-shell-main-surface]. The app's own renderer root
+   (.Renderer-*) and any nested [data-theme] scope re-declare --color-surface
+   and friends from opaque app colors, so root-level overrides alone are
+   shadowed inside them. Dot chat in particular renders its own full-window
+   view and uses bg-surface from that renderer scope, which is why scoping the
+   overrides to main left it opaque white. Apply the wallpaper-tinted surfaces
+   at every app/theme root, across every window, instead. */
+:root, html, body, #root, [data-theme], .chatgpt-theme,
+[class^="Renderer-"], [class*=" Renderer-"],
+[data-app-shell-frame], [data-app-shell-page-surface], [data-app-shell-main-surface] {
   --color-token-bg-primary: ${pageTint(0.28)} !important;
   --color-token-bg-secondary: ${pageTint(0.44)} !important;
+  --color-token-bg-tertiary: ${pageTint(0.52)} !important;
   --color-token-main-surface-primary: ${pageTint(0.52)} !important;
   --color-surface: ${pageTint(0.54)} !important;
+  --color-surface-default: ${pageTint(0.54)} !important;
+  --color-surface-primary: ${pageTint(0.54)} !important;
   --color-surface-secondary: ${pageTint(0.40)} !important;
   --color-surface-tertiary: ${pageTint(0.55)} !important;
+  --color-surface-card: ${pageTint(0.62)} !important;
   --color-surface-canvas: transparent !important;
+  --color-surface-elevated: ${pageTint(0.64)} !important;
   --color-surface-elevated-secondary: ${pageTint(0.58)} !important;
+  --color-background-primary: ${pageTint(0.54)} !important;
+  --color-background-secondary: ${pageTint(0.44)} !important;
+  --color-background-tertiary: ${pageTint(0.36)} !important;
+  --color-background-surface: ${pageTint(0.54)} !important;
   --color-background-primary-soft: ${pageTint(0.62)} !important;
   --color-background-primary-surface: ${pageTint(0.34)} !important;
   --color-background-panel: ${pageTint(0.58)} !important;
   --color-background-page-search: ${pageTint(0.52)} !important;
+  --color-background-callout-surface: ${pageTint(0.55)} !important;
+  --color-background-dot-message: ${pageTint(0.62)} !important;
+  --color-background-other-user-message: ${pageTint(0.62)} !important;
   --color-background-artifact-preview: transparent !important;
   --color-background-execution-output: ${pageTint(0.34)} !important;
   --color-background-execution-traceback: ${pageTint(0.20)} !important;
@@ -132,6 +151,25 @@ ${isDark ? 'main, aside { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.38); }' : ''}
   --color-token-side-bar-background: transparent !important;
   --composer-background-color: transparent !important;
 }
+/* Belt-and-braces for Dot chat and other views that may live outside the main
+   surface or re-declare theme tokens on a local wrapper. These are the exact
+   Tailwind background utilities used by the Dot messaging components. */
+.bg-surface { background-color: ${pageTint(0.54)} !important; }
+.bg-surface-secondary { background-color: ${pageTint(0.40)} !important; }
+.bg-surface-tertiary { background-color: ${pageTint(0.55)} !important; }
+.bg-surface-elevated-secondary { background-color: ${pageTint(0.58)} !important; }
+.bg-background-primary { background-color: ${pageTint(0.54)} !important; }
+.bg-background-secondary { background-color: ${pageTint(0.44)} !important; }
+.bg-background-tertiary { background-color: ${pageTint(0.36)} !important; }
+.bg-background-surface { background-color: ${pageTint(0.54)} !important; }
+.bg-background-primary-soft { background-color: ${pageTint(0.62)} !important; }
+.bg-background-primary-surface { background-color: ${pageTint(0.34)} !important; }
+.bg-background-dot-message { background-color: ${pageTint(0.62)} !important; }
+.bg-background-other-user-message { background-color: ${pageTint(0.62)} !important; }
+.bg-token-main-surface-primary { background-color: ${pageTint(0.52)} !important; }
+.bg-token-bg-primary { background-color: ${pageTint(0.28)} !important; }
+.bg-token-bg-secondary { background-color: ${pageTint(0.44)} !important; }
+.bg-token-bg-tertiary { background-color: ${pageTint(0.52)} !important; }
 /* Native loading/shimmer effects elsewhere are decorative; do not let them
    flash across the glass UI. Text itself stays visible because only animation
    is switched off here. */

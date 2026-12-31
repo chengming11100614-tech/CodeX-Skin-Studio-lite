@@ -113,7 +113,7 @@
       </div>
     </div>
     <footer>
-      <span>视频取原始帧；场景由 WebWallGL 实时渲染，网页在独立窗口运行，挑好状态后暂停截取。组件默认关闭，不常驻引擎。</span>
+      <span>视频取原始帧；场景按原生分辨率截取并隐藏日期/文字层，网页在独立窗口运行。组件默认关闭，不常驻引擎。</span>
       <button id="quit">关闭选择器</button>
     </footer>
   </main>
@@ -124,10 +124,12 @@ const $ = (s) => document.querySelector(s);
 const api = (path, extra = '') => `/${path}?token=${encodeURIComponent(token)}${extra}`;
 const previewImg = $('#preview');
 const liveframe = $('#liveframe');
+const stageEl = $('.stage');
 
 let items = [], selected = null, duration = 0, timer = null;
 let previewSeq = 0, frameSeq = 0, liveSeq = 0, liveBase = '';
 let captured = false, allowPreview = false, liveActive = false, liveReady = false, livePaused = false, applying = false, liveFailed = false;
+let liveInfo = null, capturing = false, captureSeq = 0, pendingSceneCapture = null;
 
 const TYPE_LABEL = { video: '视频', scene: '场景', web: '网页', application: '应用', other: '其他' };
 
@@ -164,9 +166,49 @@ function renderList(filter = '') {
 }
 
 function baseNote(it) {
-  if (it.type === 'scene') return '场景可实时运行（WebWallGL）。SceneScript、粒子和布尔组件默认关闭；挑好状态后暂停并截取当前画面。实时渲染失败时可使用预览图。';
-  if (it.type === 'web') return '网页项目会在独立本地窗口中运行，可交互。挑好状态后点“截取当前画面”；网页本身无法暂停，截取即定格。失败时可使用预览图。';
+  if (it.type === 'scene') return '场景可实时运行（WebWallGL）。SceneScript、粒子、日期/时钟/文字层和布尔组件默认关闭；截取使用场景原生分辨率，挑好状态后先暂停再截取。实时渲染失败时可使用预览图。';
+  if (it.type === 'web') return '网页项目会在独立本地窗口中运行，可交互。挑好状态后点“截取当前画面”（按 2 倍分辨率截取）；网页本身无法暂停，截取即定格。失败时可使用预览图。';
   return '该类项目不支持实时运行，只能使用项目预览图。';
+}
+
+function setStageAspect(info) {
+  if (!selected || selected.type !== 'scene' || !info) return;
+  const w = Number(info.width) || 0;
+  const h = Number(info.height) || 0;
+  if (w > 0 && h > 0) stageEl.style.aspectRatio = `${w} / ${h}`;
+}
+
+function resetStageAspect() {
+  if (stageEl) stageEl.style.aspectRatio = '';
+}
+
+function finishPendingSceneCapture(ok, value) {
+  if (!pendingSceneCapture) return;
+  const pending = pendingSceneCapture;
+  pendingSceneCapture = null;
+  clearTimeout(pending.timer);
+  if (ok) pending.resolve(value);
+  else pending.reject(new Error(value || '原分辨率截取失败'));
+}
+
+function requestSceneCapture() {
+  return new Promise((resolve, reject) => {
+    const requestId = 'cap-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+    const timer = setTimeout(() => {
+      if (pendingSceneCapture && pendingSceneCapture.requestId === requestId) {
+        pendingSceneCapture = null;
+        reject(new Error('原分辨率截取超时；可退出实时后重试'));
+      }
+    }, 45000);
+    pendingSceneCapture = { requestId, resolve, reject, timer };
+    try {
+      liveframe.contentWindow.postMessage({ source: 'codex-skin-lite-picker', type: 'capture', requestId }, '*');
+    } catch (e) {
+      clearTimeout(timer);
+      pendingSceneCapture = null;
+      reject(e);
+    }
+  });
 }
 
 function setLiveStatus(text, error = false) {
@@ -187,28 +229,36 @@ function syncLiveUi() {
   $('#run-live').disabled = !liveBase;
   $('#stop-live').classList.toggle('hidden', !liveActive);
   $('#capture-live').classList.toggle('hidden', !liveActive);
-  $('#capture-live').disabled = !liveReady;
+  $('#capture-live').disabled = capturing || !liveReady;
+  $('#capture-live').textContent = capturing ? '正在截取…' : '截取当前画面';
   const scene = Boolean(selected && selected.type === 'scene');
   $('#pause-live').classList.toggle('hidden', !(liveActive && scene));
-  $('#pause-live').disabled = !liveReady;
+  $('#pause-live').disabled = capturing || !liveReady;
   $('#pause-live').textContent = livePaused ? '继续' : '暂停';
   $('#use-preview').classList.toggle('hidden', !nonVideo);
   $('#use-preview').disabled = !(selected && selected.hasPreview);
   if (!selected || selected.isVideo) { $('#live-hint').textContent = ''; return; }
   if (!canLive) { $('#live-hint').textContent = '该类项目不支持实时运行，请使用预览图。'; return; }
   if (selected.type === 'scene') {
-    $('#live-hint').textContent = '场景由 WebWallGL 实时渲染；SceneScript、粒子和布尔组件默认关闭。';
+    const native = liveInfo && Number(liveInfo.width) > 0 && Number(liveInfo.height) > 0
+      ? `（原生 ${liveInfo.width}×${liveInfo.height}）` : '';
+    $('#live-hint').textContent = `场景由 WebWallGL 实时渲染${native}；SceneScript、粒子、日期/时钟/文字层和布尔组件默认关闭，截取使用原生分辨率。`;
   } else {
-    $('#live-hint').textContent = '网页壁纸可以点击、拖动等交互；截取会定格当前画面。';
+    $('#live-hint').textContent = '网页壁纸可以点击、拖动等交互；按 2 倍分辨率截取当前画面。';
   }
 }
 
 function stopLiveFrame() {
+  finishPendingSceneCapture(false, '已退出实时预览');
   liveSeq++;
+  captureSeq++;
   liveActive = false;
   liveReady = false;
   livePaused = false;
   liveFailed = false;
+  liveInfo = null;
+  capturing = false;
+  resetStageAspect();
   try { liveframe.onload = null; liveframe.src = 'about:blank'; } catch (e) {}
   liveframe.classList.add('hidden');
   previewImg.classList.remove('hidden');
@@ -348,31 +398,61 @@ function runLive() {
 }
 
 async function captureLive() {
-  if (!selected || !liveActive || !liveReady) return;
+  if (!selected || !liveActive || !liveReady || capturing) return;
+  const seq = liveSeq;
+  const type = selected.type;
   const rect = liveframe.getBoundingClientRect();
-  if (!(rect.width > 0) || !(rect.height > 0)) { setLiveStatus('预览区域为空，无法截取。', true); return; }
-  $('#capture-live').disabled = true;
-  setLiveStatus('正在截取当前画面…');
+  if (type === 'web' && (!(rect.width > 0) || !(rect.height > 0))) {
+    setLiveStatus('预览区域为空，无法截取。', true);
+    return;
+  }
+  const captureId = ++captureSeq;
+  capturing = true;
+  syncLiveUi();
+  setLiveStatus(type === 'scene' ? '正在按原生分辨率渲染当前画面…' : '正在按 2 倍分辨率截取当前画面…');
   try {
-    const res = await fetch(api('api/live-capture'), {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id: selected.id, rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height } }),
-    });
-    const body = await res.json();
-    if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+    let sizeText = '';
+    if (type === 'scene') {
+      const shot = await requestSceneCapture();
+      if (seq !== liveSeq) return;
+      const res = await fetch(api('api/live-capture-upload', `&id=${encodeURIComponent(selected.id)}`), {
+        method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: shot.buffer,
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+      sizeText = `${shot.width}×${shot.height}`;
+    } else {
+      const res = await fetch(api('api/live-capture'), {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: selected.id, rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height } }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+    }
+    if (seq !== liveSeq) return;
     captured = true;
     allowPreview = false;
     selected.hasCapture = true;
     stopLiveFrame();
-    $('#note').textContent = '已截取当前画面；点“应用为 Codex 壁纸”即可，也可以重新实时运行再截取。';
+    $('#note').textContent = type === 'scene'
+      ? `已按 ${sizeText} 原分辨率截取，日期/时钟/文字层已关闭；点“应用为 Codex 壁纸”即可，也可以重新实时运行再截取。`
+      : '已截取当前画面（2 倍分辨率）；点“应用为 Codex 壁纸”即可，也可以重新实时运行再截取。';
     showStatic();
     updateApplyState();
-    setLiveStatus('已截取当前画面。');
+    setLiveStatus(type === 'scene' ? '已按原生分辨率截取当前画面。' : '已截取当前画面。');
   } catch (e) {
-    liveReady = false;
-    liveFailed = true;
-    setLiveStatus('截取失败：' + e.message + '；可退出实时并使用预览图。', true);
-    syncLiveUi();
+    if (seq === liveSeq) {
+      liveReady = false;
+      liveFailed = true;
+      setLiveStatus('截取失败：' + e.message + '；可退出实时并使用预览图。', true);
+      syncLiveUi();
+    }
+  } finally {
+    if (captureId === captureSeq) {
+      capturing = false;
+      if (seq === liveSeq) syncLiveUi();
+    }
+    updateApplyState();
   }
 }
 
@@ -413,15 +493,45 @@ window.addEventListener('message', (event) => {
   if (!liveActive || event.source !== liveframe.contentWindow) return;
   const data = event.data || {};
   if (data.source !== 'codex-skin-lite-live') return;
-  if (data.type === 'loading') {
+  if (data.type === 'capture-result') {
+    if (pendingSceneCapture && pendingSceneCapture.requestId === data.requestId) {
+      if (!(data.buffer instanceof ArrayBuffer)) {
+        finishPendingSceneCapture(false, '没有收到原分辨率图像数据');
+      } else {
+        finishPendingSceneCapture(true, { buffer: data.buffer, width: data.width, height: data.height });
+      }
+    }
+  } else if (data.type === 'capture-error') {
+    if (pendingSceneCapture && pendingSceneCapture.requestId === data.requestId) {
+      finishPendingSceneCapture(false, data.message || '原分辨率截取失败');
+    }
+  } else if (data.type === 'loading') {
     liveReady = false;
+    liveInfo = null;
+    resetStageAspect();
     $('#spinner').classList.remove('hidden');
     setLiveStatus('WebWallGL 正在装配场景…');
     syncLiveUi();
-  } else if (data.type === 'ready' || data.type === 'running') {
+  } else if (data.type === 'ready') {
+    // The engine's first frame is up, but our component/text cleanup is still
+    // running. Keep capture disabled until "running" arrives from the page.
+    liveInfo = data.info || liveInfo;
+    setStageAspect(liveInfo);
+    $('#spinner').classList.remove('hidden');
+    setLiveStatus('场景已载入，正在关闭日期/文字层并准备原分辨率截取…');
+    syncLiveUi();
+  } else if (data.type === 'running') {
+    liveInfo = data.info || liveInfo;
+    if (liveInfo && data.captureWidth && data.captureHeight) {
+      liveInfo = { ...liveInfo, captureWidth: data.captureWidth, captureHeight: data.captureHeight };
+    }
+    setStageAspect(liveInfo);
     liveReady = true;
     $('#spinner').classList.add('hidden');
-    setLiveStatus('场景运行中。可点“暂停”定格，再截取当前画面。');
+    const extras = [];
+    if (data.captureWidth && data.captureHeight) extras.push(`原生 ${data.captureWidth}×${data.captureHeight}`);
+    if (Number(data.textLayers) > 0) extras.push(`已隐藏 ${data.textLayers} 个文字层`);
+    setLiveStatus('场景运行中' + (extras.length ? `（${extras.join('，')}）` : '') + '。可点“暂停”定格，再截取当前画面。');
     syncLiveUi();
   } else if (data.type === 'error') {
     liveFailed = true;

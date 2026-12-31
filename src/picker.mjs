@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { join, extname } from 'node:path';
@@ -47,6 +47,19 @@ function readBody(req, limit = 1024 * 1024) {
       chunks.push(chunk);
     });
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+function readBinaryBody(req, limit = 64 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limit) { reject(new Error('图片过大')); req.destroy(); return; }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
 }
@@ -154,6 +167,30 @@ export async function startPicker(argv = []) {
         if (!existsSync(out) || statSync(out).size === 0) extractFrame(item.file, t, out);
         return serveFile(res, out, 'image/jpeg');
       }
+      // Scene projects are rendered by WebWallGL inside the picker at their
+      // native resolution; the iframe hands the encoded JPEG back to the page,
+      // which uploads the raw bytes here. This path does not need the managed
+      // browser's CDP connection (so it also works in a normal fallback tab).
+      if (req.method === 'POST' && url.pathname === '/api/live-capture-upload') {
+        const selected = byId.get(url.searchParams.get('id'));
+        if (!selected) return sendJson(res, 404, { error: '未找到壁纸' });
+        if (!['scene', 'web'].includes(selected.type)) return sendJson(res, 400, { error: '只有场景/网页壁纸支持实时截取' });
+        const bytes = await readBinaryBody(req);
+        if (!bytes.length) return sendJson(res, 400, { error: '没有收到图像数据' });
+        if (bytes.length < 3 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
+          return sendJson(res, 400, { error: '图像格式不正确' });
+        }
+        const out = liveCapturePath(selected.id);
+        const tmp = `${out}.tmp-${process.pid}.jpg`;
+        try {
+          writeFileSync(tmp, bytes);
+          renameSync(tmp, out);
+        } catch (error) {
+          try { if (existsSync(tmp)) renameSync(tmp, `${tmp}.failed`); } catch { /* ignore */ }
+          return sendJson(res, 500, { error: `保存原分辨率截图失败：${error.message}` });
+        }
+        return sendJson(res, 200, { ok: true, bytes: bytes.length });
+      }
       if (req.method === 'POST' && url.pathname === '/api/live-capture') {
         const body = JSON.parse((await readBody(req)) || '{}');
         const selected = byId.get(body.id);
@@ -249,7 +286,7 @@ export async function startPicker(argv = []) {
 
   console.log(`找到 ${items.length} 张已下载的 Wallpaper Engine 壁纸。`);
   console.log(`选择器地址：${url}`);
-  console.log('视频可直接选帧；场景/网页可点“实时运行”，暂停后截取当前画面。');
+  console.log('视频可直接选帧；场景/网页可点“实时运行”。场景按原生分辨率截取并隐藏日期/文字层。');
   if (args.open) {
     if (findBrowser()) {
       try {
@@ -271,7 +308,7 @@ export async function startPicker(argv = []) {
       }
     }
     if (!managed) {
-      console.warn('未启动独立 Edge/Chrome 窗口；实时截取不可用，只能使用预览图。');
+      console.warn('未启动独立 Edge/Chrome 窗口；场景仍可在默认浏览器中原分辨率截取，网页实时截取不可用。');
       spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', `Start-Process '${url}'`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     }
   }

@@ -120,19 +120,96 @@ const SCENE_PAGE = `<!doctype html>
 <script src="./engine.js"></script>
 <script>
 (function () {
-  var post = function (type, extra) {
-    try { parent.postMessage(Object.assign({ source: 'codex-skin-lite-live', type: type }, extra || {}), '*'); } catch (e) {}
+  var post = function (type, extra, transfer) {
+    try { parent.postMessage(Object.assign({ source: 'codex-skin-lite-live', type: type }, extra || {}), '*', transfer || []); } catch (e) {}
   };
+  var sleep = function (ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); };
+  var nextFrame = function () { return new Promise(function (resolve) { requestAnimationFrame(function () { setTimeout(resolve, 0); }); }); };
+  // WebWallGL keeps a public runtime link (Symbol.for("webwallgl.runtime-link"))
+  // that leads from the SceneInstance to its editor controls. The plain
+  // createScene handle does not expose capture()/getLayers(), while the editor
+  // controls do. This lets us capture a true native-resolution still without
+  // resizing the live picker viewport.
+  function editorOf(instance) {
+    try {
+      var links = globalThis[Symbol.for('webwallgl.runtime-link')];
+      var rt = links && links.get(instance);
+      return (rt && rt.sceneCtl && rt.sceneCtl.editor) || null;
+    } catch (e) { return null; }
+  }
   try {
     if (!window.WebWallGL) throw new Error('WebWallGL 未加载');
     var host = document.getElementById('host');
     var inst = null;
-    var project = {};
+    var editor = null;
+    var properties = {};
+    var ready = false;
+    var textLayerCount = 0;
+    var captureWidth = 0;
+    var captureHeight = 0;
+    function captureSize() {
+      var info = (inst && inst.info) || {};
+      var w = Number(info.width) || 0;
+      var h = Number(info.height) || 0;
+      if (!(w > 0)) w = Number(inst && inst.canvas && inst.canvas.width) || 3840;
+      if (!(h > 0)) h = Number(inst && inst.canvas && inst.canvas.height) || 2160;
+      // WebWallGL's single-frame capture accepts up to 8192 px.
+      var scale = Math.min(1, 8192 / Math.max(w, h));
+      return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) };
+    }
+    function applyOptions() {
+      // createScene + load does not preserve options.properties; apply them
+      // after the first frame so user-property component switches really work.
+      try { inst.setProperties(properties); } catch (e) {}
+      return sleep(160).then(function () {
+        editor = editorOf(inst);
+        if (!editor || !editor.getLayers || !editor.setLayerProps) return 0;
+        var layers = [];
+        try { layers = editor.getLayers(); } catch (e) { layers = []; }
+        var texts = layers.filter(function (layer) { return layer && layer.kind === 'text'; });
+        var chain = Promise.resolve();
+        texts.forEach(function (layer) {
+          chain = chain.then(function () {
+            return editor.setLayerProps(layer.id, { visible: false }).catch(function () {});
+          });
+        });
+        return chain.then(function () {
+          textLayerCount = texts.length;
+          return nextFrame();
+        });
+      });
+    }
+    function doCapture(requestId) {
+      if (!ready || !inst) { post('capture-error', { requestId: requestId, message: '场景还没有准备好' }); return; }
+      if (!editor) editor = editorOf(inst);
+      if (!editor || !editor.capture) {
+        post('capture-error', { requestId: requestId, message: 'WebWallGL 没有提供原分辨率单帧输出接口' });
+        return;
+      }
+      var size = captureSize();
+      var wasPaused = false;
+      try {
+        wasPaused = inst.paused === true;
+        if (!wasPaused) inst.pause();
+      } catch (e) {}
+      Promise.resolve().then(function () {
+        return editor.capture({ width: size.width, height: size.height, type: 'image/jpeg', quality: 0.95 });
+      }).then(function (blob) {
+        return blob.arrayBuffer().then(function (buffer) {
+          if (!wasPaused) { try { inst.resume(); } catch (e) {} }
+          post('capture-result', {
+            requestId: requestId, width: size.width, height: size.height,
+            mime: blob.type, size: blob.size, buffer: buffer
+          }, [buffer]);
+        });
+      }).catch(function (err) {
+        if (!wasPaused) { try { inst.resume(); } catch (e) {} }
+        post('capture-error', { requestId: requestId, message: String(err && err.message ? err.message : err) });
+      });
+    }
     Promise.resolve().then(function () {
       return fetch('./files/project.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; });
-    }).then(function (projectData) {
-      project = projectData || {};
-      var properties = {};
+    }).then(function (project) {
       var props = (project.general && project.general.properties) || {};
       Object.keys(props).forEach(function (key) {
         var prop = props[key] || {};
@@ -156,7 +233,21 @@ const SCENE_PAGE = `<!doctype html>
       inst.on('ready', function (info) { post('ready', { info: info }); });
       post('loading');
       return inst.load(WebWallGL.httpSource(new URL('./files/', location.href).href)).then(function () {
-        post('running');
+        try { inst.pause(); } catch (e) {}
+        return applyOptions();
+      }).then(function () {
+        try { inst.resume(); } catch (e) {}
+        ready = true;
+        var size = captureSize();
+        captureWidth = size.width;
+        captureHeight = size.height;
+        post('running', {
+          info: inst.info || {},
+          captureWidth: captureWidth,
+          captureHeight: captureHeight,
+          textLayers: textLayerCount,
+          editor: !!editor
+        });
       }).catch(function (err) {
         post('error', { message: String(err && err.message ? err.message : err) });
       });
@@ -165,12 +256,14 @@ const SCENE_PAGE = `<!doctype html>
     });
 
     window.addEventListener('message', function (event) {
+      if (event.source !== parent) return;
       var data = event.data || {};
       if (data.source !== 'codex-skin-lite-picker' || !inst) return;
       try {
         if (data.type === 'pause') { inst.pause(); post('paused', { paused: true }); }
         else if (data.type === 'resume') { inst.resume(); post('paused', { paused: false }); }
         else if (data.type === 'state') { post('state', { paused: inst.paused === true }); }
+        else if (data.type === 'capture') { doCapture(data.requestId); }
       } catch (err) {
         post('error', { message: String(err && err.message ? err.message : err) });
       }
@@ -423,8 +516,12 @@ export async function pickerTargetAlive(debugPort, pickerUrl) {
   }
 }
 
-/** Capture a region of the picker window as JPEG using CDP. */
-export async function capturePickerRegion(wsUrl, rect, outFile) {
+/**
+ * Capture the live web-preview iframe out of the picker window as JPEG using
+ * CDP. Scene captures do not use this path: they are rendered and encoded by
+ * WebWallGL itself at the scene's native resolution.
+ */
+export async function capturePickerRegion(wsUrl, rect, outFile, scale = 2) {
   const client = new CdpPage(wsUrl);
   await client.open();
   try {
@@ -433,11 +530,14 @@ export async function capturePickerRegion(wsUrl, rect, outFile) {
     const width = Math.floor(Number(rect?.width) || 0);
     const height = Math.floor(Number(rect?.height) || 0);
     if (!(width > 0) || !(height > 0)) throw new Error('截取区域为空');
+    // A web project has no single native resolution. Render the same laid-out
+    // frame at 2x so it stays sharp on HiDPI displays and after resizing.
+    const shotScale = Math.max(1, Math.min(4, Number(scale) || 2));
     const screenshot = await client.send('Page.captureScreenshot', {
-      format: 'jpeg', quality: 92,
-      clip: { x, y, width, height, scale: 1 },
+      format: 'jpeg', quality: 94,
+      clip: { x, y, width, height, scale: shotScale },
       captureBeyondViewport: false,
-    }, 10000);
+    }, 15000);
     const bytes = Buffer.from(screenshot.data, 'base64');
     if (!bytes.length) throw new Error('没有截到画面');
     writeFileSync(outFile, bytes);

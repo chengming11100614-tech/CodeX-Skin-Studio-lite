@@ -25,7 +25,9 @@ in the picker's temporary Edge/Chrome window when the user chooses
 "实时运行" for a Scene project. It is never loaded by the Codex renderer or by
 the resident Node agent. The loading page, watching for errors, pausing and
 capture flow are implemented in this project; the renderer itself is the
-unmodified upstream bundle.
+unmodified upstream bundle. The picker uses WebWallGL's public scene API for
+loading, pausing and teardown, and its editor runtime link for native-resolution
+single-frame capture and text-layer visibility.
 
 ### Codex Skin Studio
 
@@ -48,7 +50,8 @@ CodeX-Skin-Studio-lite is a deliberately much smaller take: what goes into
 Codex is always one still image, the palette is derived automatically, and
 there is no manager window, playlist or autoplay. A scene or web wallpaper can
 be previewed temporarily in the picker (scenes via the vendored WebWallGL) and
-then captured as that one image; it does not keep running in Codex.
+captured at native/high resolution as that one image; scene date/text layers
+are hidden during capture and it does not keep running in Codex.
 
 ### dsh-wallpaper-engine (DSH Wallpaper Engine)
 
@@ -67,7 +70,8 @@ What we learned:
   surface, without abrupt hard-edged panels.
 - Its WebWallGL renderer adapter was a reference for understanding the
   `createScene` / `httpSource` / pause / release API. The picker's own live
-  page and capture flow are implemented separately in this project.
+  page, native-resolution capture and text-layer hiding are implemented
+  separately in this project.
 
 ### Codex Dynamic Skin
 
