@@ -106,5 +106,7 @@ export function info() {
     shortcut: desktop ? join(desktop, 'Codex.lnk') : null,
     shortcutBackup: desktop ? join(desktop, 'Codex.lnk.codex-lite-backup') : null,
     pickerShortcut: desktop ? join(desktop, 'Codex 换壁纸.lnk') : null,
+    launcher: dataPath('launch.vbs'),
+    pickCmd: dataPath('pick.cmd'),
   };
 }

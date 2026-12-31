@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { clampPercent, dataPath, rgba } from './state.mjs';
+import { clampPercent, clampZoom, dataPath, rgba } from './state.mjs';
 
 /**
  * Build the stylesheet injected into the Codex renderer.
@@ -22,8 +22,19 @@ export function buildCss(state) {
   const scrim = Math.max(0, Math.min(1, Number(state.scrim ?? 0.32)));
   const panX = clampPercent(state.panX, 50);
   const panY = clampPercent(state.panY, 50);
+  const zoom = clampZoom(state.zoom, 100);
+  const aspect = Number(state.aspect);
+  // 100% = contain (the whole wallpaper fits). For other zoom levels, compute
+  // the width from the viewport and the saved image aspect; `auto` keeps the
+  // height proportional. This also works after the Codex window is resized.
+  const backgroundSize = zoom === 100
+    ? 'contain'
+    : Number.isFinite(aspect) && aspect > 0
+      ? `calc(${(zoom / 100).toFixed(4)} * min(100vw, 100vh * ${aspect.toFixed(6)})) auto`
+      : 'contain';
   const ink = palette.ink;
   const isDark = palette.mode === 'dark';
+  const gutter = isDark ? '#0b0c0e' : '#f4f1ea';
   const scrimColour = palette.scrimTint || (isDark ? '#120c08' : '#fff7ee');
   const top = Math.min(0.75, scrim * 1.35);
   const edge = isDark ? 'rgba(255, 255, 255, 0.11)' : 'rgba(255, 255, 255, 0.55)';
@@ -40,8 +51,9 @@ export function buildCss(state) {
 html, body { background: transparent !important; }
 body::before {
   content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none;
+  background-color: ${gutter};
   background-image: url("data:image/jpeg;base64,${image}");
-  background-size: cover;
+  background-size: ${backgroundSize};
   background-repeat: no-repeat;
   background-position: ${panX.toFixed(2)}% ${panY.toFixed(2)}%;
 }

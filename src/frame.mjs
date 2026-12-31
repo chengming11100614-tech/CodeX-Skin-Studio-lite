@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
-import { findFfmpeg } from './paths.mjs';
+import { findFfmpeg, findFfprobe } from './paths.mjs';
 import { dataPath, ensureDataDir } from './state.mjs';
 
 const VIDEO = /\.(mp4|webm|mov|mkv|m4v|avi)$/i;
@@ -25,6 +25,20 @@ function run(args) {
 function vf(width) {
   // Single quotes are ffmpeg filter-graph syntax, not shell quoting: they protect the comma inside min().
   return `scale='min(${width},iw)':-2`;
+}
+
+/** Natural width / height of a still, or null when ffprobe cannot read it. */
+export function imageAspect(file) {
+  if (!file || !existsSync(file)) return null;
+  const result = spawnSync(findFfprobe(), [
+    '-v', 'error', '-select_streams', 'v:0',
+    '-show_entries', 'stream=width,height', '-of', 'csv=s=x:p=0', file,
+  ], { encoding: 'utf8', windowsHide: true });
+  if (result.error || result.status !== 0) return null;
+  const match = `${result.stdout || ''}`.match(/^(\d+)x(\d+)\s*$/m);
+  const width = Number(match?.[1]);
+  const height = Number(match?.[2]);
+  return width > 0 && height > 0 ? width / height : null;
 }
 
 /**

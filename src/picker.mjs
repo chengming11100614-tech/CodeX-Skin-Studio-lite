@@ -230,6 +230,7 @@ export async function startPicker(argv = []) {
           updatedAt: preset.updatedAt || null,
           panX: preset.panX ?? 50,
           panY: preset.panY ?? 50,
+          zoom: preset.zoom ?? 100,
           mode: preset.mode || 'light',
         }));
         return sendJson(res, 200, {
@@ -324,6 +325,7 @@ export async function startPicker(argv = []) {
             kind: selected.type,
             panX: url.searchParams.get('panX'),
             panY: url.searchParams.get('panY'),
+            zoom: url.searchParams.get('zoom'),
             baseState: loadState() || undefined,
           });
           preset = { id: saved.preset.id, title: saved.preset.title, created: saved.created };
@@ -358,6 +360,7 @@ export async function startPicker(argv = []) {
             kind: selected.type,
             panX: body.panX,
             panY: body.panY,
+            zoom: body.zoom,
             baseState: loadState() || undefined,
           });
           preset = { id: saved.preset.id, title: saved.preset.title, created: saved.created };
@@ -400,7 +403,7 @@ export async function startPicker(argv = []) {
         }
         const presetKind = selected.isVideo ? 'video' : (sourceKind === 'capture' ? selected.type : 'preview');
         const result = await applyWallpaper(source, {
-          at, panX: body.panX, panY: body.panY, presetTitle: selected.title, presetKind,
+          at, panX: body.panX, panY: body.panY, zoom: body.zoom, presetTitle: selected.title, presetKind,
         });
         const kindNote = selected.isVideo ? `（第 ${Number(at).toFixed(1)} 秒）` : sourceKind === 'capture' ? '（实时截取画面）' : '（项目预览图）';
         const presetNote = result.preset

@@ -70,12 +70,12 @@
   .check input { accent-color:var(--accent); }
   .placewrap { display:flex; justify-content:center; }
   .codex-view {
-    position:relative; flex:none; background-color:#0b0c0e; background-size:cover; background-repeat:no-repeat; background-position:50% 50%;
+    position:relative; flex:none; background-color:#f4f1ea; background-size:contain; background-repeat:no-repeat; background-position:50% 50%;
     border:1px solid #3b4148; border-radius:10px; overflow:hidden; cursor:grab; touch-action:none; user-select:none;
     box-shadow:0 10px 28px rgba(0,0,0,.30);
     --mock-glass:rgba(247,244,238,.58); --mock-edge:rgba(0,0,0,.10); --mock-ink:rgba(23,25,28,.20);
   }
-  .codex-view[data-theme="dark"] { --mock-glass:rgba(17,19,22,.62); --mock-edge:rgba(255,255,255,.13); --mock-ink:rgba(255,255,255,.20); }
+  .codex-view[data-theme="dark"] { --mock-glass:rgba(17,19,22,.62); --mock-edge:rgba(255,255,255,.13); --mock-ink:rgba(255,255,255,.20); background-color:#0b0c0e; }
   .codex-view.dragging { cursor:grabbing; }
   .codex-mock { position:absolute; inset:0; pointer-events:none; }
   .placebox.hide-mock .codex-mock { display:none; }
@@ -203,13 +203,13 @@
       <div id="note" class="note hidden"></div>
       <div id="placebox" class="placebox hidden">
         <div class="placehead">
-          <span class="ptitle">在 Codex 窗口中的位置</span>
+          <span class="ptitle">在 Codex 窗口中的缩放与位置</span>
           <span id="codex-meta" class="hint"></span>
           <button id="refresh-window" class="mini-btn" type="button">刷新窗口尺寸</button>
           <label class="check"><input id="toggle-mock" type="checkbox" checked> 显示界面遮挡</label>
         </div>
         <div class="placewrap">
-          <div id="codex-view" class="codex-view" role="img" aria-label="Codex 窗口预览，拖动可平移壁纸">
+          <div id="codex-view" class="codex-view" role="img" aria-label="Codex 窗口预览，拖动可移动壁纸">
             <div class="codex-mock" aria-hidden="true">
               <div id="mock-side" class="mock-side">
                 <span class="mock-brand"></span>
@@ -229,6 +229,11 @@
         </div>
         <div class="panrows">
           <div class="panrow">
+            <span class="plabel">缩放</span>
+            <input id="zoom" type="range" min="10" max="300" step="1" value="100" aria-label="壁纸缩放（100% 完整适配窗口，最低可缩小到 10%）">
+            <span id="zoom-val" class="pval">100%</span>
+          </div>
+          <div class="panrow">
             <span class="plabel">水平位置</span>
             <input id="pan-x" type="range" min="0" max="100" step="0.1" value="50" aria-label="壁纸水平位置">
             <span id="pan-x-val" class="pval">50%</span>
@@ -239,8 +244,10 @@
             <span id="pan-y-val" class="pval">50%</span>
           </div>
           <div class="panfoot">
+            <button id="fit-window" class="btn" type="button" title="100%：完整显示整张壁纸">适应窗口</button>
+            <button id="fill-window" class="btn" type="button" title="按当前 Codex 窗口比例放大到铺满">填满窗口</button>
             <button id="pan-reset" class="btn" type="button">回到居中</button>
-            <span class="hint">拖动预览框里的壁纸即可平移；滑杆可以微调。这里预览的是壁纸裁切和大致界面遮挡。</span>
+            <span class="hint">缩放 100% 显示整张壁纸（最低 10%）；放大后可用位置滑杆或拖动选择裁切。缩放与位置都会随壁纸保存。</span>
           </div>
         </div>
       </div>
@@ -289,6 +296,8 @@ const panXInput = $('#pan-x');
 const panYInput = $('#pan-y');
 const panXVal = $('#pan-x-val');
 const panYVal = $('#pan-y-val');
+const zoomInput = $('#zoom');
+const zoomVal = $('#zoom-val');
 const playerModal = $('#player-modal');
 const openPlayerBtn = $('#open-player');
 const playerEnabledInput = $('#player-enabled');
@@ -305,7 +314,7 @@ let items = [], selected = null, duration = 0, timer = null;
 let previewSeq = 0, frameSeq = 0, liveSeq = 0, liveBase = '';
 let captured = false, allowPreview = false, liveActive = false, liveReady = false, livePaused = false, applying = false, liveFailed = false;
 let liveInfo = null, capturing = false, captureSeq = 0, pendingSceneCapture = null;
-let stillReady = false, panX = 50, panY = 50, panDrag = null;
+let stillReady = false, panX = 50, panY = 50, zoom = 100, panDrag = null;
 let codexWindow = { ...DEFAULT_CODEX_WINDOW };
 let codexWindowLoaded = false, codexWindowLoading = false;
 
@@ -341,6 +350,30 @@ function setPan(x, y) {
   codexView.style.backgroundPosition = `${panX}% ${panY}%`;
 }
 
+function imageAspect() {
+  const nw = previewImg.naturalWidth || 0;
+  const nh = previewImg.naturalHeight || 0;
+  return nw > 0 && nh > 0 ? nw / nh : 1.6;
+}
+
+function applyPlaceScale() {
+  const availableWidth = codexView.clientWidth;
+  const availableHeight = codexView.clientHeight;
+  if (!(availableWidth > 0 && availableHeight > 0)) return;
+  const aspect = imageAspect();
+  const fitWidth = Math.min(availableWidth, availableHeight * aspect);
+  const fitHeight = fitWidth / aspect;
+  codexView.style.backgroundSize = `${(fitWidth * zoom / 100).toFixed(2)}px ${(fitHeight * zoom / 100).toFixed(2)}px`;
+}
+
+function setZoom(value) {
+  const n = Number(value);
+  zoom = Number.isFinite(n) ? Math.round(Math.max(10, Math.min(300, n))) : 100;
+  zoomInput.value = String(zoom);
+  zoomVal.textContent = `${zoom}%`;
+  applyPlaceScale();
+}
+
 function applyCodexWindow() {
   const rawRatio = Number(codexWindow.width) / Number(codexWindow.height);
   const ratio = Number.isFinite(rawRatio) && rawRatio > 0.35 && rawRatio < 4 ? rawRatio : 1.515;
@@ -367,6 +400,7 @@ function applyCodexWindow() {
   mockComposer.style.width = `${(cw * 100).toFixed(2)}%`;
   mockComposer.style.height = `${(ch * 100).toFixed(2)}%`;
   mockComposer.classList.toggle('hidden', cw <= 0.01 || ch <= 0.005);
+  applyPlaceScale();
   if (!codexWindowLoaded && codexWindowLoading) {
     $('#codex-meta').textContent = '正在读取 Codex 窗口尺寸…';
   } else if (codexWindow.available) {
@@ -531,6 +565,7 @@ function renderPlayerPanel() {
     if (preset.at !== null && preset.at !== undefined && Number.isFinite(at)) bits.push(`${at.toFixed(1)} 秒`);
     const date = formatPresetDate(preset.createdAt);
     if (date) bits.push(date);
+    bits.push(`缩放 ${Math.round(Number(preset.zoom ?? 100))}%`);
     bits.push(`位置 ${Math.round(Number(preset.panX) || 0)}% / ${Math.round(Number(preset.panY) || 0)}%`);
     const title = escapeHtml(preset.title || '未命名壁纸');
     return `<div class="preset-row${included ? ' included' : ''}" data-id="${escapeHtml(preset.id)}">
@@ -813,6 +848,7 @@ function select(it) {
   stillReady = false;
   codexWindowLoaded = false;
   setPan(50, 50);
+  setZoom(100);
   updatePlaceUi();
   previewSeq++;
   frameSeq++;
@@ -955,7 +991,7 @@ async function captureLive() {
     if (type === 'scene') {
       const shot = await requestSceneCapture();
       if (seq !== liveSeq) return;
-      const res = await fetch(api('api/live-capture-upload', `&id=${encodeURIComponent(selected.id)}&panX=${encodeURIComponent(panX)}&panY=${encodeURIComponent(panY)}`), {
+      const res = await fetch(api('api/live-capture-upload', `&id=${encodeURIComponent(selected.id)}&panX=${encodeURIComponent(panX)}&panY=${encodeURIComponent(panY)}&zoom=${encodeURIComponent(zoom)}`), {
         method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: shot.buffer,
       });
       const body = await res.json().catch(() => ({}));
@@ -966,7 +1002,7 @@ async function captureLive() {
     } else {
       const res = await fetch(api('api/live-capture'), {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ id: selected.id, rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height }, panX, panY }),
+        body: JSON.stringify({ id: selected.id, rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height }, panX, panY, zoom }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
@@ -980,8 +1016,8 @@ async function captureLive() {
     stopLiveFrame();
     const presetNote = presetSaved ? '，并已自动保存为预设' : presetError ? `，但预设保存失败：${presetError}` : '';
     $('#note').textContent = type === 'scene'
-      ? `已按 ${sizeText} 原分辨率截取，日期/时钟/文字层已关闭${presetNote}；点“应用为 Codex 壁纸”可用当前裁切更新该预设，也可以重新实时运行再截取。`
-      : `已截取当前画面（2 倍分辨率）${presetNote}；点“应用为 Codex 壁纸”可用当前裁切更新该预设，也可以重新实时运行再截取。`;
+      ? `已按 ${sizeText} 原分辨率截取，日期/时钟/文字层已关闭${presetNote}；点“应用为 Codex 壁纸”可用当前缩放和位置更新该预设，也可以重新实时运行再截取。`
+      : `已截取当前画面（2 倍分辨率）${presetNote}；点“应用为 Codex 壁纸”可用当前缩放和位置更新该预设，也可以重新实时运行再截取。`;
     showStatic();
     updateApplyState();
     setLiveStatus(type === 'scene' ? '已按原生分辨率截取当前画面。' : '已截取当前画面。');
@@ -1098,6 +1134,16 @@ $('#search').addEventListener('input', (e) => renderList(e.target.value));
 
 panXInput.addEventListener('input', () => setPan(panXInput.value, panY));
 panYInput.addEventListener('input', () => setPan(panX, panYInput.value));
+zoomInput.addEventListener('input', () => setZoom(zoomInput.value));
+$('#fit-window').addEventListener('click', () => setZoom(100));
+$('#fill-window').addEventListener('click', () => {
+  const aspect = imageAspect();
+  const W = Number(codexWindow.width) || 1440;
+  const H = Number(codexWindow.height) || 900;
+  const fitWidth = Math.min(W, H * aspect);
+  const fitHeight = fitWidth / aspect;
+  setZoom(Math.ceil(Math.max(W / fitWidth, H / fitHeight) * 100));
+});
 $('#pan-reset').addEventListener('click', () => setPan(50, 50));
 $('#toggle-mock').addEventListener('change', (e) => placeBox.classList.toggle('hide-mock', !e.target.checked));
 $('#refresh-window').addEventListener('click', () => refreshCodexWindow());
@@ -1146,15 +1192,22 @@ playerPresetsEl.addEventListener('click', (e) => {
 
 codexView.addEventListener('pointerdown', (e) => {
   if (!selected || !stillReady || liveActive || e.button !== 0) return;
-  const rect = codexView.getBoundingClientRect();
   const nw = previewImg.naturalWidth || 0;
   const nh = previewImg.naturalHeight || 0;
-  if (!(nw > 0 && nh > 0 && rect.width > 0 && rect.height > 0)) return;
-  const scale = Math.max(rect.width / nw, rect.height / nh);
+  const availableWidth = codexView.clientWidth;
+  const availableHeight = codexView.clientHeight;
+  if (!(nw > 0 && nh > 0 && availableWidth > 0 && availableHeight > 0)) return;
+  const aspect = nw / nh;
+  const fitWidth = Math.min(availableWidth, availableHeight * aspect);
+  const fitHeight = fitWidth / aspect;
+  // Background-position percentages map to the *signed* free-space span
+  // (container minus image). That matters at fit/small zoom: a smaller image
+  // moves within the free space, while a larger one crops. Keep 1:1 pointer
+  // travel in both.
   panDrag = {
     pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, panX, panY,
-    overflowX: Math.max(0, nw * scale - rect.width),
-    overflowY: Math.max(0, nh * scale - rect.height),
+    spanX: availableWidth - fitWidth * zoom / 100,
+    spanY: availableHeight - fitHeight * zoom / 100,
   };
   try { codexView.setPointerCapture(e.pointerId); } catch (err) {}
   codexView.classList.add('dragging');
@@ -1165,8 +1218,8 @@ codexView.addEventListener('pointermove', (e) => {
   if (!panDrag || e.pointerId !== panDrag.pointerId) return;
   const dx = e.clientX - panDrag.startX;
   const dy = e.clientY - panDrag.startY;
-  const nextX = panDrag.overflowX > 0.5 ? panDrag.panX - (dx / panDrag.overflowX) * 100 : panDrag.panX;
-  const nextY = panDrag.overflowY > 0.5 ? panDrag.panY - (dy / panDrag.overflowY) * 100 : panDrag.panY;
+  const nextX = Math.abs(panDrag.spanX) > 0.5 ? panDrag.panX + (dx / panDrag.spanX) * 100 : panDrag.panX;
+  const nextY = Math.abs(panDrag.spanY) > 0.5 ? panDrag.panY + (dy / panDrag.spanY) * 100 : panDrag.panY;
   setPan(nextX, nextY);
   e.preventDefault();
 });
@@ -1197,7 +1250,7 @@ $('#apply').addEventListener('click', async () => {
   try {
     const res = await fetch(api('api/apply'), {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id: selected.id, at, allowPreview, panX, panY }),
+      body: JSON.stringify({ id: selected.id, at, allowPreview, panX, panY, zoom }),
     });
     const body = await res.json();
     if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);

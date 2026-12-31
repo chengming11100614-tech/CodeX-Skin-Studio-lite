@@ -6,9 +6,10 @@ import { applyWallpaper } from '../src/apply.mjs';
 import { applyCss, portOpen } from '../src/cdp.mjs';
 import { applyNativeTheme } from '../src/codex-config.mjs';
 import { buildCss } from '../src/css.mjs';
+import { imageAspect } from '../src/frame.mjs';
 import { info, install, uninstall } from '../src/install.mjs';
 import { listPresets, normalizePlayer } from '../src/presets.mjs';
-import { loadState, saveState } from '../src/state.mjs';
+import { dataPath, loadState, saveState } from '../src/state.mjs';
 
 function parse(argv) {
   const positional = [];
@@ -41,6 +42,13 @@ function panPercent(value) {
   return n;
 }
 
+function zoomPercent(value) {
+  if (value === undefined) return undefined;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 10 || n > 300) throw new Error('--zoom 需要 10 到 300 的数字（100 表示完整适配窗口）。');
+  return n;
+}
+
 async function main() {
   const { positional, options } = parse(process.argv.slice(2));
   const command = positional[0] || 'help';
@@ -50,16 +58,18 @@ async function main() {
 
   codex-skin-lite set <图片或视频> [--at 5] [--mode auto|light|dark]
                          [--glass 0.68] [--blur 16] [--scrim 0.32] [--tint #rrggbb|auto]
-                         [--pan-x 50] [--pan-y 50] [--port 9335]
+                         [--pan-x 50] [--pan-y 50] [--zoom 100] [--port 9335]
   codex-skin-lite launch [--port 9335] [--no-restart]
   codex-skin-lite tune   [--glass 0.68] [--blur 16] [--scrim 0.32] [--tint #rrggbb|auto] [--mode light|dark]
-                         [--pan-x 50] [--pan-y 50]
+                         [--pan-x 50] [--pan-y 50] [--zoom 100]
   codex-skin-lite apply  [--port 9335]
   codex-skin-lite pick   [--no-open] [--port 0]
   codex-skin-lite status
   codex-skin-lite install [--port 9335]
   codex-skin-lite uninstall [--purge]
 
+install 会创建桌面“Codex 换壁纸”快捷方式，并把桌面 Codex 图标改为带壁纸的新启动方式
+（原快捷方式备份为 Codex.lnk.codex-lite-backup）。
 每次应用壁纸都会自动保存为预设；在“Codex 换壁纸”的“播放器”里勾选列表并启用，
 之后每次通过带壁纸的桌面 Codex 图标启动时会轮换到下一张未播放的预设。
 `);
@@ -78,6 +88,7 @@ async function main() {
       tint: tintValue(options.tint),
       panX: panPercent(options['pan-x']),
       panY: panPercent(options['pan-y']),
+      zoom: zoomPercent(options.zoom),
       port: options.port,
     });
     console.log(JSON.stringify({
@@ -86,7 +97,7 @@ async function main() {
       mode: result.palette.mode,
       palette: { accent: result.palette.accent, surface: result.palette.surface, ink: result.palette.ink },
       glass: result.state.glass, blur: result.state.blur, scrim: result.state.scrim,
-      panX: result.state.panX, panY: result.state.panY,
+      panX: result.state.panX, panY: result.state.panY, zoom: result.state.zoom,
       nativeTheme: result.native.configPath,
       injected: result.injected ? `已注入《${result.title}》` : '未运行带调试端口的 Codex',
       preset: result.preset ? { id: result.preset.id, title: result.preset.title } : null,
@@ -106,6 +117,16 @@ async function main() {
     if (options['pan-y'] !== undefined) state.panY = panPercent(options['pan-y']);
     if (state.panX === undefined) state.panX = 50;
     if (state.panY === undefined) state.panY = 50;
+    if (state.zoom === undefined) state.zoom = 100;
+    if (options.zoom !== undefined) {
+      const nextZoom = zoomPercent(options.zoom);
+      if (nextZoom !== 100 && !(Number(state.aspect) > 0)) {
+        const aspect = imageAspect(dataPath(state.image || 'wallpaper.jpg'));
+        if (!aspect) throw new Error('设置 --zoom 需要 ffprobe 读取壁纸宽高；请确认 ffprobe 可用。');
+        state.aspect = aspect;
+      }
+      state.zoom = nextZoom;
+    }
     if (options.mode !== undefined) {
       if (!['light', 'dark'].includes(options.mode)) throw new Error('--mode 只能是 light 或 dark。');
       state.mode = options.mode;
@@ -120,7 +141,7 @@ async function main() {
     if (await portOpen(state.port)) {
       injected = (await applyCss(state.port, buildCss(state))).applied;
     }
-    console.log(JSON.stringify({ glass: state.glass, blur: state.blur, scrim: state.scrim, panX: state.panX, panY: state.panY, mode: state.mode, tint: state.tint || state.palette?.glassTint || null, injected }, null, 2));
+    console.log(JSON.stringify({ glass: state.glass, blur: state.blur, scrim: state.scrim, panX: state.panX, panY: state.panY, zoom: state.zoom, mode: state.mode, tint: state.tint || state.palette?.glassTint || null, injected }, null, 2));
     return;
   }
 
@@ -184,6 +205,7 @@ async function main() {
       mode: state?.mode || null,
       palette: state?.palette || null,
       glass: state?.glass, blur: state?.blur, scrim: state?.scrim,
+      panX: state?.panX ?? 50, panY: state?.panY ?? 50, zoom: state?.zoom ?? 100,
       port: state?.port || 9335,
       portOpen: state ? await portOpen(state.port) : false,
       presets: listPresets().length,
@@ -192,6 +214,9 @@ async function main() {
       codexExe: details.codexExe,
       shortcut: details.shortcut,
       shortcutBackup: details.shortcutBackup,
+      pickerShortcut: details.pickerShortcut,
+      launcher: details.launcher,
+      pickCmd: details.pickCmd,
       dataDir: details.data,
     }, null, 2));
     return;

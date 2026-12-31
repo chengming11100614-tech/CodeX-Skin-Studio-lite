@@ -1,10 +1,10 @@
 import { applyCss, portOpen } from './cdp.mjs';
 import { applyNativeTheme } from './codex-config.mjs';
 import { buildCss } from './css.mjs';
-import { setWallpaper } from './frame.mjs';
+import { imageAspect, setWallpaper } from './frame.mjs';
 import { analyze } from './palette.mjs';
 import { savePresetFromState } from './presets.mjs';
-import { DEFAULTS, clampPercent, loadState, saveState } from './state.mjs';
+import { DEFAULTS, clampPercent, clampZoom, loadState, saveState } from './state.mjs';
 
 /**
  * Extract/convert the source into the lite wallpaper, derive the palette,
@@ -22,11 +22,13 @@ export async function applyWallpaper(input, options = {}) {
     glass: options.glass === undefined ? state.glass : Number(options.glass),
     blur: options.blur === undefined ? state.blur : Number(options.blur),
     scrim: options.scrim === undefined ? state.scrim : Number(options.scrim),
-    // A newly applied image starts centred unless the picker/CLI supplied a
-    // focal position.  Keep percentages so the same anchor works when the
-    // Codex window is resized.
+    // A newly applied image starts centred and fitted unless the picker/CLI
+    // supplied a focal position or zoom. Zoom is relative to fit (100 shows
+    // the whole image); percentages/ratios survive window resizes.
     panX: clampPercent(options.panX, 50),
     panY: clampPercent(options.panY, 50),
+    zoom: clampZoom(options.zoom, 100),
+    aspect: imageAspect(frame.image) || undefined,
     port: options.port === undefined ? state.port : Number(options.port),
     updatedAt: new Date().toISOString(),
   });

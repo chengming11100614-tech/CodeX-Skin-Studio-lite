@@ -16,7 +16,7 @@ This is an extremely small derivative of [Codex Skin Studio](https://github.com/
 | Palette | saved per wallpaper | **derived automatically from the image** and written into Codex's native theme |
 | Style | packaged runtime | **plain Node.js scripts, no npm dependencies**; vendored WebWallGL (MIT) is a single file used only for previews |
 | Entry | manager / "launch with wallpaper" | **replaces the desktop Codex shortcut** (original backed up) |
-| Dependencies | packaged runtime | Node.js 22+, ffmpeg; Chrome or Edge for live preview/capture |
+| Dependencies | packaged runtime | Node.js 22+, ffmpeg/ffprobe; Chrome or Edge for live preview/capture |
 
 ## Features
 
@@ -26,8 +26,8 @@ This is an extremely small derivative of [Codex Skin Studio](https://github.com/
 - Picking a new wallpaper automatically re-derives the glass tint, scrim tint and native theme. Use `--tint #rrggbb` to override the glass colour, or `--tint auto` to go back to automatic.
 - The desktop `Codex` shortcut is rewritten to invoke the official `ChatGPT.exe` with a local debugging port and a hidden VBS launcher. The original shortcut is backed up as `Codex.lnk.codex-lite-backup`.
 - `install` also adds a **Codex 换壁纸** desktop icon. The picker opens in its own Edge/Chrome window (a throwaway browser profile, not a tab in your everyday browser) and lists your **downloaded Wallpaper Engine wallpapers**. Video projects use a frame slider; scene projects can be started with WebWallGL inside that picker window, paused when they reach the state you want, then captured; web projects run in a sandboxed iframe on a separate local origin so you can interact and capture the current frame. Scene previews automatically disable SceneScript, particles and boolean components, hide date/clock/signature text layers, and capture a single frame through WebWallGL at the **scene's native resolution** (for example 3840×2160 instead of the picker window's 1600×900). Web projects can be captured at 2× the preview pixel size. **What goes into Codex is only the captured image — no Wallpaper Engine components are loaded or applied there, and Wallpaper Engine itself never needs to start.** “使用预览图” (use preview image) is always available as a fallback.
-- **Position the wallpaper against your Codex window**: once a video frame, captured scene/web frame or preview image is available, the picker shows a preview box with the same aspect ratio as your current Codex window. Drag the wallpaper or use the horizontal/vertical sliders to choose the crop; the position is saved as percentages and Codex uses the same `cover` + `background-position`, so the anchor still works when the window is resized. The sidebar/composer in the box are only an approximate interface mask and can be hidden.
-- **Optional wallpaper player**: every captured/applied result is saved as a preset (image, palette, position and glass settings). Check presets in the “播放器” panel in the picker, order them, and enable launch rotation. On each fresh Codex launch through the skinned desktop shortcut, it switches to the next preset in the list that has not been played yet; after all have been played, it starts over. It is off by default; leave it off for fixed single-wallpaper mode.
+- **Zoom and position the wallpaper against your Codex window**: once a video frame, captured scene/web frame or preview image is available, the picker shows a preview box with the same aspect ratio as your current Codex window, with **zoom**, **horizontal position** and **vertical position** as equally weighted controls below it. Zoom 100% fits the whole wallpaper in the window; it can go down to 10% for extra margin and up to 300% for a zoomed crop. Position is saved as percentages and Codex uses `background-position`. The default 100% shows the whole image; “填满窗口” (fill window) restores a cover crop. Both zoom and position are saved in presets. The sidebar/composer in the box are only an approximate interface mask and can be hidden.
+- **Optional wallpaper player**: every captured/applied result is saved as a preset (image, palette, zoom, position and glass settings). Check presets in the “播放器” panel in the picker, order them, and enable launch rotation. On each fresh Codex launch through the skinned desktop shortcut, it switches to the next preset in the list that has not been played yet; after all have been played, it starts over. It is off by default; leave it off for fixed single-wallpaper mode.
 - **Other views and extra windows**: Space, Dot chat, plugins, code review and other views also receive translucent, wallpaper-tinted surfaces. Surface/background CSS tokens are overridden at the app's root layers, and Dot's own root panes (`messaging-root`, `thread-pane`) — which hard-code an opaque light background in CSS modules — are made transparent too; Dot message bubbles still use the translucent wallpaper-tinted background token. Detached Codex windows receive the same injected CSS.
 - **Calmer input bar**: looping CSS animations inside the composer, Codex loading shimmers and the keyboard-navigation ring animation are disabled, so no progress-bar-like strip flashes on the glass input.
 - A tiny background agent keeps the CSS injected across all open Codex app windows while the skinned Codex is running and exits when the port closes.
@@ -38,26 +38,72 @@ This is an extremely small derivative of [Codex Skin Studio](https://github.com/
 - Windows 10/11 x64
 - Microsoft Store Codex app (`OpenAI.Codex`)
 - Node.js 22.12+
-- ffmpeg in `PATH` (or `FFMPEG` env var)
+- ffmpeg and ffprobe in `PATH` (or `FFMPEG` / `FFPROBE` env vars)
 - Optional: Chrome or Edge for the managed live-preview window and web capture (without it, the picker falls back to your default browser; scenes and preview images still work there, but live web capture does not)
 - Optional: a Wallpaper Engine install, only for reading downloaded projects with the picker (you can also `set` an image or video directly)
 
 ## Install
+
+### Manual download / clone
+
+Download the **complete repository** to a permanent directory such as `D:\Apps\CodeX-Skin-Studio-lite`; do not download just a single file. On GitHub you can use **Code → Download ZIP**, or:
 
 ```powershell
 git clone https://github.com/chengming11100614-tech/CodeX-Skin-Studio-lite.git D:\Apps\CodeX-Skin-Studio-lite
 cd D:\Apps\CodeX-Skin-Studio-lite
 ```
 
-No `npm install` is required.
+No `npm install` is required. Prepare Node.js, ffmpeg/ffprobe and the Microsoft Store Codex listed under Requirements, then run once from that directory:
+
+```powershell
+node bin\codex-skin-lite.mjs install
+```
+
+This builds both desktop entries:
+
+- **Codex 换壁纸**: our engine's wallpaper picker, created as `Codex 换壁纸.lnk` on the desktop.
+- **Codex**: retargets the existing desktop Codex shortcut to the skinned launch (a hidden `wscript.exe` running `data\launch.vbs`); an existing shortcut is first backed up as `Codex.lnk.codex-lite-backup`.
+
+Use `node bin\codex-skin-lite.mjs status` to inspect `shortcut`, `pickerShortcut`, `launcher` and `codexExe`. First open “Codex 换壁纸”, choose and apply a wallpaper, then fully quit Codex and start it from the desktop Codex icon. Save your work first if Codex is running (the new launcher restarts it). Do not move the project directory or uninstall the Node used during `install`; rerun `install` if the project moves.
+
+<a id="agent-install"></a>
+### Let an Agent install it
+
+Paste the following into an AI Agent on Windows:
+
+<details>
+<summary><strong>Expand Agent install instructions (copy to the Agent)</strong></summary>
+
+```text
+Please install CodeX-Skin-Studio-lite on my Windows PC. Project URL:
+https://github.com/chengming11100614-tech/CodeX-Skin-Studio-lite
+
+First confirm Windows 10/11 x64 and check for Microsoft Store Codex (OpenAI.Codex), Node.js 22.12+, and ffmpeg and ffprobe on PATH. Tell me exactly what is missing.
+Download the complete repository to a permanent directory (for example D:\Apps\CodeX-Skin-Studio-lite; use git clone or download and extract the ZIP, then do not move or delete it). If the directory is already this project, update it with git pull.
+
+From the project directory run:
+node bin\codex-skin-lite.mjs install
+
+It builds two desktop entries:
+1. “Codex 换壁纸”: our engine's wallpaper picker;
+2. “Codex”: the skinned launch (the original desktop shortcut is backed up as Codex.lnk.codex-lite-backup).
+Do not manually overwrite other desktop shortcuts. Then run:
+node bin\codex-skin-lite.mjs status
+Check that shortcut, pickerShortcut, launcher and codexExe are valid, and whether shortcutBackup was created. Tell me the install directory and the results.
+
+Do not close, restart or force-quit the Codex instance I am using or any other app.
+Finally, remind me to open “Codex 换壁纸”, pick and apply a wallpaper, then fully quit Codex and start it from the desktop Codex icon before the skinned launch takes effect.
+```
+
+</details>
 
 ## Quick start
 
 ```powershell
 # 1) pick a wallpaper (image, or a frame at 5s from a video)
-node bin/codex-skin-lite.mjs set "D:\path\to\wallpaper.mp4" --at 5
+node bin/codex-skin-lite.mjs set "D:\path\to\wallpaper.mp4" --at 5 --zoom 100
 
-# 2) make the desktop Codex icon launch the skinned instance
+# 2) build both desktop entries: Codex 换壁纸 + the skinned Codex launch
 node bin/codex-skin-lite.mjs install
 
 # 3) double-click the desktop Codex icon
@@ -73,18 +119,18 @@ Use the **Codex 换壁纸** desktop icon (created by `install`), or run `node bi
 - **Scene**: press “实时运行” (Run live). The bundled WebWallGL loads the scene inside the picker window — no Wallpaper Engine process is started. Let it reach the state you want, optionally press “暂停” (Pause), then press “截取当前画面” (Capture frame). The preview disables SceneScript, particles, scene audio and boolean user properties, and hides all text layers (date, clock, signature, watermark, etc.). Capture is rendered as a single frame by WebWallGL at the **scene's native resolution** (e.g. 3840×2160), independent of the picker window or display size. If loading fails, press “使用预览图” (Use preview image).
 - **Web**: press “实时运行”. The project runs in a sandboxed iframe on a separate local origin; click, drag and wait as you like. A web page cannot be truly paused, so “截取当前画面” freezes the current state at 2× the preview's pixel size (for example 1045×587 in the preview becomes 2090×1174). Projects that need iCUE, a Wallpaper Engine browser environment or external APIs may stay blank or hang; use the preview image fallback in that case.
 - **Use preview image**: any scene/web project can instead use its author preview (`preview.*`), which may contain baked-in components and may be low resolution.
-- **Position it in the Codex window preview**: after a video frame, scene/web capture or preview image is ready, a "在 Codex 窗口中的位置" box appears below. It reads the current Codex window's dimensions and approximate sidebar/composer layout through the local debugging port (read-only; it falls back to a 16:10 preview when Codex is not running with that port). Drag the wallpaper or use the horizontal/vertical sliders to adjust the crop; "回到居中" resets to 50%/50%, and unchecking "显示界面遮挡" hides the approximate interface mask. Applying saves the position with the image and injects it immediately into the running Codex.
+- **Zoom and position it in the Codex window preview**: after a video frame, scene/web capture or preview image is ready, the “在 Codex 窗口中的缩放与位置” box appears below. It reads the current Codex window's dimensions and approximate sidebar/composer layout through the local debugging port (read-only; it falls back to a 16:10 preview when Codex is not running with that port). The zoom slider defaults to 100% (the whole image fits the window), can shrink to 10%, and can zoom to 300% for a crop. Drag the wallpaper or use the horizontal/vertical sliders to move it; “适应窗口” resets zoom to 100%, “填满窗口” computes a cover zoom for the current window, “回到居中” resets to 50%/50%, and unchecking “显示界面遮挡” hides the approximate interface mask. Applying saves zoom and position with the image and injects them immediately into the running Codex.
 - **Auto presets and player**: every applied wallpaper is saved as a preset; scene/web captures are saved as presets immediately, even before applying. The “播放器” button at the top-left opens the player panel, where you can include presets, reorder them, enable launch rotation, or apply any preset as the single current wallpaper.
 
-Applying a choice writes **one image, its position and the palette**. If a skinned Codex is running, the sidebar/composer colours and wallpaper position update immediately; the native theme is read on the next Codex start. The output is only an image, a position and a palette — no scene components are applied, and nothing keeps running in Codex. If the list is empty, set `WALLPAPER_ENGINE_DIR` to your Wallpaper Engine install directory.
+Applying a choice writes **one image, its zoom/position and the palette**. If a skinned Codex is running, the sidebar/composer colours and wallpaper zoom/position update immediately; the native theme is read on the next Codex start. The output is only an image, zoom/position and a palette — no scene components are applied, and nothing keeps running in Codex. If the list is empty, set `WALLPAPER_ENGINE_DIR` to your Wallpaper Engine install directory.
 
-The picker reads local project files, binds its Node server to a random `127.0.0.1` port with a one-time token, and exits when you press its close button (or after 30 idle minutes). Web capture needs the managed Chrome/Edge window and its temporary local debugging port, which exists only while that window is open. Without a managed window the picker falls back to your default browser: scenes and preview images still work there, but live web capture does not. Closing the picker closes the ports. ffmpeg/ffprobe are used only while picking frames.
+The picker reads local project files, binds its Node server to a random `127.0.0.1` port with a one-time token, and exits when you press its close button (or after 30 idle minutes). Web capture needs the managed Chrome/Edge window and its temporary local debugging port, which exists only while that window is open. Without a managed window the picker falls back to your default browser: scenes and preview images still work there, but live web capture does not. Closing the picker closes the ports. ffmpeg/ffprobe are used only while picking frames and reading image dimensions.
 
 ### Wallpaper player (optional)
 
 The “播放器” button at the top-left of the picker opens an optional launch-time rotator. It is off by default; with it off, lite behaves like the normal fixed single-wallpaper mode.
 
-- **Presets**: every `set` or picker “应用为 Codex 壁纸” saves the current image (full-size and 2.5K CSS copies), palette, glass/blur/scrim settings, position and title as a preset under `data/presets/<id>/`. Each scene/web “截取当前画面” also saves a preset immediately, even before applying; a later apply of that same capture writes the final crop back to that preset. The same full image (identified by SHA-256) is updated in place rather than duplicated.
+- **Presets**: every `set` or picker “应用为 Codex 壁纸” saves the current image (full-size and 2.5K CSS copies), palette, glass/blur/scrim settings, zoom, position and title as a preset under `data/presets/<id>/`. Each scene/web “截取当前画面” also saves a preset immediately, even before applying; a later apply of that same capture writes the final zoom/position back to that preset. The same full image (identified by SHA-256) is updated in place rather than duplicated.
 - **List and enable**: open “播放器”, check the presets you want, reorder them with ↑/↓, and check “启动 Codex 时自动轮换”. The list order is the play order. “设为当前” applies a preset immediately as the single wallpaper.
 - **Rotation on launch**: each time a new Codex is started through the skinned desktop shortcut (or `launch`), the first preset in the list that has not been played in this cycle becomes the wallpaper. After all have been played, the next launch starts over from the top. Running `launch` again while Codex is already open only refreshes the current style and does not advance progress. Played progress lives in `data/state.json` (`player.played`) and can be cleared with “重置播放进度”.
 - **No recapture**: rotation just copies the saved image files and state/palette before Codex starts. It does not run ffmpeg, WebWallGL or a scene renderer, and it adds no resident process.
@@ -101,9 +147,9 @@ The only resident piece is the Agent process (about 45–55 MB working set in te
 ```powershell
 node bin/codex-skin-lite.mjs set <file> [--at 5] [--mode auto|light|dark]
                               [--glass 0.68] [--blur 16] [--scrim 0.32] [--tint #rrggbb|auto]
-                              [--pan-x 50] [--pan-y 50] [--port 9335]
+                              [--pan-x 50] [--pan-y 50] [--zoom 100] [--port 9335]
 node bin/codex-skin-lite.mjs tune [--glass 0.68] [--blur 16] [--scrim 0.32] [--tint #rrggbb|auto] [--mode light|dark]
-                                  [--pan-x 50] [--pan-y 50]
+                                  [--pan-x 50] [--pan-y 50] [--zoom 100]
 node bin/codex-skin-lite.mjs launch [--port 9335] [--no-restart]
 node bin/codex-skin-lite.mjs apply  [--port 9335]
 node bin/codex-skin-lite.mjs pick   [--no-open] [--port 0]
@@ -119,9 +165,10 @@ node bin/codex-skin-lite.mjs uninstall [--purge]
 - `--mode`: `auto` chooses dark/light from the image's average luminance.
 - `--pan-x` (default `50`): horizontal wallpaper position (0 = left, 50 = centre, 100 = right), matching the picker's horizontal slider. `set` resets to 50 when omitted; `tune` keeps the current value when omitted.
 - `--pan-y` (default `50`): vertical wallpaper position (0 = top, 50 = centre, 100 = bottom), matching the picker's vertical slider.
+- `--zoom` (default `100`): wallpaper zoom, where 100 fits the whole image in the window; range 10–300. Values below 100 shrink it further, above 100 zoom in for a crop. `set` resets to 100 when omitted; `tune` keeps the current value when omitted.
 - `--at`: frame time in seconds for videos (default 3).
 
-`tune` updates the style immediately without extracting the frame again. To move an already-applied wallpaper only, use `tune --pan-x 35 --pan-y 60`.
+`tune` updates the style immediately without extracting the frame again. To shrink an already-applied wallpaper, use `tune --zoom 60`; to move it only, use `tune --pan-x 35 --pan-y 60`.
 
 The player has no extra launch flags; configure its list and toggle in the picker’s “播放器” panel. Every `set`/apply saves a preset automatically, and `status` reports `presets`, `activePreset` and a `player` summary.
 
@@ -130,8 +177,8 @@ The player has no extra launch flags; configure its list and toggle in the picke
 1. ffmpeg extracts the frame and samples a 64×64 RGB thumbnail.
 2. Average colour, luminance, and the most saturated colours produce the palette.
 3. Three keys inside the `[desktop]` table of `config.toml` are updated; a backup (`config.toml.codex-lite-backup`) is made once.
-4. When the optional player is enabled, before starting a fresh Codex the launcher selects the next unplayed preset from its list, copies that preset's image into the active wallpaper files, and writes the state and native theme; after all list entries have been played, it starts from the top again. The launcher then starts the official `ChatGPT.exe` with `--remote-debugging-address=127.0.0.1 --remote-debugging-port=9335 --user-data-dir=<Codex profile>`.
-5. The agent injects a small stylesheet into every open Codex app window: fixed wallpaper (`body::before` with `background-size: cover` and the saved `panX/panY` percentages as `background-position`), a tinted scrim (`body::after`), transparency for Codex's backing/fade layers, and DSH-style glass on the sidebar and composer. The blur lives on `::before` pseudo-elements so the panels do not become containing blocks for fixed-position Codex popovers. The transcript itself stays sharp. Surface/background CSS variables are overridden at the app's root layers (`:root`, `html`, `body`, `#root`), the app's `Renderer-*` root, nested `[data-theme]` scopes and shell layers, including Dot message background tokens, and the background utility classes used by Dot chat (`bg-surface`, `bg-background-primary`, `bg-background-dot-message`, etc.) are overridden directly. Dot's own root panes (`messaging-root`, `thread-pane`), which hard-code an opaque light background in CSS modules rather than reading tokens, are also made transparent. Space, Dot chat and other views are therefore translucent too, and composer/loading/navigation shimmer animations are switched off.
+4. When the optional player is enabled, before starting a fresh Codex the launcher selects the next unplayed preset from its list, copies that preset's image into the active wallpaper files, and writes the state, zoom/position and native theme; after all list entries have been played, it starts from the top again. The launcher then starts the official `ChatGPT.exe` with `--remote-debugging-address=127.0.0.1 --remote-debugging-port=9335 --user-data-dir=<Codex profile>`.
+5. The agent injects a small stylesheet into every open Codex app window: fixed wallpaper (`body::before`), a tinted scrim (`body::after`), transparency for Codex's backing/fade layers, and DSH-style glass on the sidebar and composer. At 100% zoom the wallpaper uses `background-size: contain`; other zoom values are derived from the viewport and the saved image aspect ratio, with the saved `panX/panY` percentages applied as `background-position`. The blur lives on `::before` pseudo-elements so the panels do not become containing blocks for fixed-position Codex popovers. The transcript itself stays sharp. Surface/background CSS variables are overridden at the app's root layers (`:root`, `html`, `body`, `#root`), the app's `Renderer-*` root, nested `[data-theme]` scopes and shell layers, including Dot message background tokens, and the background utility classes used by Dot chat (`bg-surface`, `bg-background-primary`, `bg-background-dot-message`, etc.) are overridden directly. Dot's own root panes (`messaging-root`, `thread-pane`), which hard-code an opaque light background in CSS modules rather than reading tokens, are also made transparent. Space, Dot chat and other views are therefore translucent too, and composer/loading/navigation shimmer animations are switched off.
 6. The CSS is re-applied if a page reloads or a new app window appears; the agent exits when the port has been gone for 120 s. The picker uses WebWallGL and a separate local-origin iframe only while you run a preview and press capture; WebWallGL is never loaded in Codex or the resident agent.
 
 ### Why is a launcher still needed?
@@ -156,6 +203,7 @@ The picker starts a temporary Chrome/Edge window with a throwaway profile and a 
 - The picker is a Chromium window launched by a Node server, not a native app; its servers run only while picking.
 - The translucent Space and Dot pages depend on Codex's current CSS variable names; a major Codex update may require updating `src/css.mjs`.
 - ffmpeg and ffprobe are required for frame extraction and image conversion.
+- Zoom is relative to the fit-to-window size: 100% shows the whole wallpaper and values below 100% leave gutter space around it; use “填满窗口” or a higher zoom for a cover crop. Zoomed values depend on the image aspect ratio recorded when the wallpaper was applied (ffprobe).
 - Codex's embedded browser panel keeps its own opaque background.
 - Codex updates can change DOM class names. The selectors are deliberately broad (`[class*="backing-"]`, `[class*="footer-"][class*="shiftWithTranscript"]`, `[class*="content-fade-height"]`), but `src/css.mjs` may need an update.
 - Launching when a plain Codex is already running restarts it with the debug flag (use `--no-restart` to avoid this).

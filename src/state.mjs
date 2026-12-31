@@ -14,6 +14,7 @@ export const DEFAULTS = {
   scrim: 0.32,
   panX: 50,
   panY: 50,
+  zoom: 100,
   port: 9335,
 };
 
@@ -21,6 +22,12 @@ export const DEFAULTS = {
 export function clampPercent(value, fallback = 50) {
   const n = Number(value);
   return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : fallback;
+}
+
+/** Zoom is relative to the image's fit-to-window size (100 = show it all). */
+export function clampZoom(value, fallback = 100) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(Math.max(10, Math.min(300, n)) * 10) / 10 : fallback;
 }
 
 export function ensureDataDir() {

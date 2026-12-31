@@ -4,10 +4,10 @@ import { basename, join } from 'node:path';
 import { applyCss, portOpen } from './cdp.mjs';
 import { applyNativeTheme } from './codex-config.mjs';
 import { buildCss } from './css.mjs';
-import { renderWallpaperFiles } from './frame.mjs';
+import { imageAspect, renderWallpaperFiles } from './frame.mjs';
 import { analyze } from './palette.mjs';
 import { DATA_DIR } from './paths.mjs';
-import { DEFAULTS, clampPercent, dataPath, ensureDataDir, loadState, saveState } from './state.mjs';
+import { DEFAULTS, clampPercent, clampZoom, dataPath, ensureDataDir, loadState, saveState } from './state.mjs';
 
 const PRESETS_DIR = join(DATA_DIR, 'presets');
 const IMAGE_NAME = 'wallpaper.jpg';
@@ -17,8 +17,8 @@ const SAFE_ID = /^[A-Za-z0-9_-]{1,80}$/;
 
 /**
  * Saved wallpaper presets live under data/presets/<id>/. Each preset owns an
- * immutable full-size image and a CSS-sized copy, plus the palette, position
- * and glass settings that were active when it was saved. That lets the player
+ * immutable full-size image and a CSS-sized copy, plus the palette, zoom,
+ * position and glass settings that were active when it was saved. That lets the player
  * switch wallpapers at launch without re-running ffmpeg or a scene renderer.
  */
 export function listPresets() {
@@ -72,8 +72,9 @@ function presetAt(value) {
   return Number.isFinite(n) ? n : null;
 }
 
-function buildManifest({ id, existing, imageHash, title, source, kind, at, palette, baseState, tint, panX, panY }) {
+function buildManifest({ id, existing, imageHash, title, source, kind, at, palette, baseState, tint, panX, panY, zoom, aspect }) {
   const base = { ...DEFAULTS, ...(baseState || {}) };
+  const ratio = Number(aspect);
   const now = new Date().toISOString();
   return {
     version: 1,
@@ -93,6 +94,8 @@ function buildManifest({ id, existing, imageHash, title, source, kind, at, palet
     tint: tint || null,
     panX: clampPercent(panX, 50),
     panY: clampPercent(panY, 50),
+    zoom: clampZoom(zoom, 100),
+    ...(Number.isFinite(ratio) && ratio > 0 ? { aspect: ratio } : {}),
   };
 }
 
@@ -123,6 +126,8 @@ export function savePresetFromState(state, options = {}) {
     tint: state.tint,
     panX: state.panX,
     panY: state.panY,
+    zoom: state.zoom,
+    aspect: state.aspect || imageAspect(imageFile),
   });
   const dir = join(PRESETS_DIR, id);
   mkdirSync(dir, { recursive: true });
@@ -154,7 +159,9 @@ export function savePresetFromImage(input, options = {}) {
     copyFileSync(fullStaging, join(dir, IMAGE_NAME));
     copyFileSync(injectStaging, join(dir, INJECT_NAME));
     const palette = analyze(join(dir, IMAGE_NAME), { mode: 'auto' });
+    const aspect = imageAspect(fullStaging);
     const baseState = options.baseState || loadState() || {};
+    const zoom = options.zoom === undefined || options.zoom === null || options.zoom === '' ? baseState.zoom : options.zoom;
     const manifest = buildManifest({
       id,
       existing,
@@ -168,6 +175,8 @@ export function savePresetFromImage(input, options = {}) {
       tint: null,
       panX: options.panX === undefined || options.panX === null || options.panX === '' ? baseState.panX : options.panX,
       panY: options.panY === undefined || options.panY === null || options.panY === '' ? baseState.panY : options.panY,
+      zoom,
+      aspect,
     });
     writeFileSync(join(dir, MANIFEST_NAME), JSON.stringify(manifest, null, 2) + '\n');
     return { preset: manifest, created: !existing, palette };
@@ -194,6 +203,12 @@ export function applyPresetToState(state, preset) {
   const base = { ...DEFAULTS, ...(state || {}) };
   const rawAt = preset.at;
   const at = rawAt === null || rawAt === undefined || !Number.isFinite(Number(rawAt)) ? null : Number(rawAt);
+  const zoom = clampZoom(preset.zoom, 100);
+  // Presets from before zoom support have no aspect; they default to 100%,
+  // where CSS can use `contain` without probing the image during launch.
+  const aspect = Number(preset.aspect) > 0
+    ? Number(preset.aspect)
+    : (zoom !== 100 ? imageAspect(imageFile) : null);
   const next = {
     ...base,
     image: IMAGE_NAME,
@@ -207,6 +222,8 @@ export function applyPresetToState(state, preset) {
     scrim: preset.scrim ?? base.scrim,
     panX: clampPercent(preset.panX, 50),
     panY: clampPercent(preset.panY, 50),
+    zoom,
+    aspect: aspect > 0 ? aspect : undefined,
     activePreset: preset.id,
     updatedAt: new Date().toISOString(),
   };
