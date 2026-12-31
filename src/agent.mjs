@@ -15,16 +15,41 @@ function parseArgs(argv) {
   return args;
 }
 
-async function findMain(port) {
-  for (const page of await listPages(port)) {
-    const client = new CdpPage(page.webSocketDebuggerUrl);
-    try {
-      await client.open();
-      if (await client.evaluate('Boolean(document.querySelector("aside.app-shell-left-panel") || document.querySelector("aside"))')) return client;
-      client.close();
-    } catch { client.close(); }
+/**
+ * Keep one CDP connection per open Codex renderer window. Missing or reloaded
+ * windows are (re)injected on the next pass; the chat, detached conversations
+ * and other app views must all carry the same skin.
+ */
+async function syncWindows(clients, port, css, force) {
+  let pages = [];
+  try { pages = await listPages(port); } catch { /* port went away; let caller idle */ }
+  const ids = new Set(pages.map((page) => page.id));
+  for (const [id, client] of clients) {
+    if (!ids.has(id)) {
+      try { client.close(); } catch { /* ignore */ }
+      clients.delete(id);
+    }
   }
-  return null;
+  for (const page of pages) {
+    let client = clients.get(page.id);
+    try {
+      if (!client) {
+        client = new CdpPage(page.webSocketDebuggerUrl);
+        await client.open();
+        clients.set(page.id, client);
+        await client.evaluate(styleExpression(css));
+      } else if (force) {
+        await client.evaluate(styleExpression(css));
+      } else {
+        const present = await client.evaluate(`Boolean(document.getElementById(${JSON.stringify(STYLE_ID)}))`);
+        if (!present) await client.evaluate(styleExpression(css));
+      }
+    } catch {
+      try { client?.close(); } catch { /* ignore */ }
+      clients.delete(page.id);
+    }
+  }
+  return clients.size;
 }
 
 function styleExpression(css) {
@@ -68,11 +93,11 @@ async function run() {
   let stamp = statSync(statePath()).mtimeMs;
 
   if (args.once) {
-    const client = await findMain(port);
-    if (!client) { console.error('没有找到带侧栏的 Codex 窗口。'); process.exitCode = 1; return; }
-    await client.evaluate(styleExpression(css));
-    client.close();
-    console.log('已注入壁纸样式。');
+    const clients = new Map();
+    const count = await syncWindows(clients, port, css, true);
+    for (const client of clients.values()) client.close();
+    if (!count) { console.error('没有找到带侧栏的 Codex 窗口。'); process.exitCode = 1; return; }
+    console.log(`已注入壁纸样式（${count} 个窗口）。`);
     return;
   }
 
@@ -81,10 +106,13 @@ async function run() {
   process.on('SIGINT', () => process.exit(0));
   process.on('SIGTERM', () => process.exit(0));
 
-  let client = null;
+  const clients = new Map();
   let idleSince = Date.now();
+  let force = true;
   for (;;) {
     if (!(await portOpen(port))) {
+      for (const client of clients.values()) client.close();
+      clients.clear();
       if (Date.now() - idleSince > args.idle * 1000) break;
       await sleep(1500);
       continue;
@@ -97,23 +125,19 @@ async function run() {
         if (next) {
           css = buildCss(next);
           stamp = current;
-          if (client) await client.evaluate(styleExpression(css));
+          force = true;
         }
       }
-      if (!client) {
-        client = await findMain(port);
-        if (client) await client.evaluate(styleExpression(css));
-      } else {
-        const present = await client.evaluate(`Boolean(document.getElementById(${JSON.stringify(STYLE_ID)}))`);
-        if (!present) await client.evaluate(styleExpression(css));
-      }
+      await syncWindows(clients, port, css, force);
+      force = false;
     } catch {
-      client?.close();
-      client = null;
+      for (const client of clients.values()) client.close();
+      clients.clear();
+      force = true;
     }
-    await sleep(2000);
+    await sleep(1500);
   }
-  client?.close();
+  for (const client of clients.values()) client.close();
   releaseLock();
 }
 

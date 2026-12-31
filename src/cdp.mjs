@@ -66,38 +66,39 @@ export async function portOpen(port) {
 }
 
 /**
- * Find the Codex main window (the page that owns the app shell / sidebar) and
- * install or replace the lite stylesheet. Returns the target title once applied.
+ * Install or replace the lite stylesheet in every Codex renderer window.
+ * Codex can have the chat, detached conversations and other app views open
+ * at once; all of them must receive the same skin and wallpaper.
  */
 export async function applyCss(port, css) {
   const pages = await listPages(port);
+  const targets = [];
+  let first = null;
+  const expression = `(() => {
+    const css = ${JSON.stringify(css)};
+    let style = document.getElementById('codex-skin-lite-style');
+    if (!style) {
+      style = document.createElement('style');
+      style.id = 'codex-skin-lite-style';
+      document.documentElement.appendChild(style);
+    }
+    style.textContent = css;
+    return { title: document.title, length: style.textContent.length };
+  })()`;
   for (const page of pages) {
     const client = new CdpPage(page.webSocketDebuggerUrl);
     try {
       await client.open();
-      const isMain = await client.evaluate('Boolean(document.querySelector("aside.app-shell-left-panel") || document.querySelector("aside"))');
-      if (!isMain) { client.close(); continue; }
-      const expression = `(() => {
-        const css = ${JSON.stringify(css)};
-        let style = document.getElementById('codex-skin-lite-style');
-        if (!style) {
-          style = document.createElement('style');
-          style.id = 'codex-skin-lite-style';
-          document.documentElement.appendChild(style);
-        }
-        style.textContent = css;
-        return { title: document.title, length: style.textContent.length };
-      })()`;
       const result = await client.evaluate(expression);
       client.close();
-      return { applied: true, target: page.id, title: result.title };
-    } catch (error) {
+      targets.push({ id: page.id, title: result.title });
+      if (!first) first = { target: page.id, title: result.title };
+    } catch {
       client.close();
-      // A detached or busy window should not prevent trying the next target.
-      if (String(error.message).includes('app-shell')) throw error;
+      // A detached, loading or busy window must not prevent styling the rest.
     }
   }
-  return { applied: false };
+  return first ? { applied: true, target: first.target, title: first.title, targets } : { applied: false, targets };
 }
 
 export async function hasStyle(port) {

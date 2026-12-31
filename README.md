@@ -2,7 +2,7 @@
 
 把一张静态壁纸放进 Codex 桌面版的聊天界面背后，并自动让 Codex 的界面配色跟随壁纸。
 
-这是 [Codex Skin Studio](https://github.com/Howltan-Neo/Codex-Skin-Studio) 的**极简分支**：不播放视频、不渲染实时场景、不扫描整个壁纸库、不常驻管理器窗口。只要一张图，或从一段动态壁纸里截一帧，就能用。
+这是 [Codex Skin Studio](https://github.com/Howltan-Neo/Codex-Skin-Studio) 的**极简分支**：不播放壁纸视频、不常驻实时场景、不扫描整个壁纸库、不常驻管理器窗口。最终写入 Codex 的永远是一张图，但更换壁纸时可以从视频里选帧，也可以临时运行场景或网页，让你挑一个状态截成图片。
 
 > 非 OpenAI 官方项目，与 OpenAI、Wallpaper Engine、Codex Skin Studio 均无隶属关系。
 
@@ -10,23 +10,25 @@
 
 | | Codex Skin Studio | CodeX-Skin-Studio-lite |
 |---|---|---|
-| 壁纸 | 视频 / 实时 Scene / Web / 图片 / 播单 | **单张静态图片**（可截视频帧） |
-| 场景渲染 | WebWallGL 实时渲染 | **无** |
+| 壁纸 | 视频 / 实时 Scene / Web / 图片 / 播单 | **单张静态图片**（视频帧、场景暂停帧或网页截取帧） |
+| 场景渲染 | WebWallGL 实时渲染并常驻 | **仅在选择器里临时用 WebWallGL 预览，截取成图；不写入 Codex** |
 | 管理器 | WPF 管理器窗口 + 托盘 + 自动轮播 | **无界面 CLI** |
 | 配色 | 每张壁纸单独保存 | **按图片自动生成一套**（写入 Codex 原生主题） |
-| 体积 | 安装包约 137 MB | **纯脚本，无 npm 依赖** |
+| 体积 | 安装包约 137 MB | **纯脚本，无 npm 依赖**；内嵌 WebWallGL（MIT）单文件用于临时预览 |
 | 启动 | 独立管理器 / “带壁纸启动”快捷方式 | **替换桌面 Codex 图标**（原图标自动备份） |
-| 依赖 | 安装包内置运行时 | Node.js 22+、ffmpeg |
+| 依赖 | 安装包内置运行时 | Node.js 22+、ffmpeg；实时预览需要 Chrome 或 Edge |
 
 ## 特性
 
-- **截帧即可**：给一个 MP4/WebM，或任意 JPG/PNG，选一个时间点，导出成静态壁纸。
+- **静态画面即可**：给一个 MP4/WebM 或任意 JPG/PNG，选一个时间点；也可以在场景选择器里暂停后截取，或在网页壁纸里挑一个状态截取。
 - **DSH 风格玻璃**：侧栏和输入卡使用 `backdrop-filter: blur(16px) saturate(1.8) brightness(1.04) contrast(1.01)`，叠可读性底色、轻微高光和细边；玻璃颜色自动取自壁纸主色调（彩色，不是黑色）。对话正文区域保持清晰，仅整体压暗。
 - **自动配色**：从图片取平均色与主色，生成 `accent / surface / ink / contrast`，并派生出 `glassTint`（玻璃色）与 `scrimTint`（遮罩色）。写入 Codex 自己的 `config.toml` 的 `[desktop]` 主题字段。**即使你用官方入口启动 Codex，这套配色也会生效**。
 - **选壁纸即换色**：每次通过选择器或 `set` 换图，都会自动重新生成玻璃色、遮罩色和原生主题；侧栏/输入卡颜色立即更新，原生强调色在下次启动 Codex 时生效。也可用 `--tint #rrggbb` 手动指定玻璃色。
 - **没有额外图标**：`install` 会把桌面的 `Codex.lnk` 改成指向一个隐藏启动脚本（图标、名称不变），点击它就直接进入带壁纸的 Codex。原快捷方式会备份。
-- **壁纸选择器**：桌面新增“Codex 换壁纸”。默认列出可截取真实帧的**视频类**已下载 Wallpaper Engine 壁纸（workshop + 本地项目），用滑块选帧；场景/网页项目默认隐藏，勾选后才会显示（只能使用作者预览图）。**不加载、不应用任何 Wallpaper Engine 场景组件**，也不启动引擎。
-- **省内存**：常驻只有一个很小的 Node 代理（实测约 45–50 MB 工作集）；没有视频/场景渲染器，也没有管理器窗口。ffmpeg/ffprobe 只在换壁纸时短暂运行。
+- **壁纸选择器**：桌面新增“Codex 换壁纸”。它会在一个独立的 Edge/Chrome 小窗口里打开，列出已下载的 Wallpaper Engine 壁纸（workshop + 本地项目），可按标题搜索。视频用滑块选帧；场景点“实时运行”后由 WebWallGL 在**选择器窗口内**临时渲染，你可以等它到达想要的状态，暂停后截取；网页类也可实时运行/交互后截取当前画面（网页本身不能真正暂停，截取会定格那一瞬）。场景预览默认关闭 SceneScript、粒子和布尔组件；**最终写入 Codex 的始终只有一张图片，不会在 Codex 里加载或应用 Wallpaper Engine 组件，也不会启动 Wallpaper Engine 引擎**。“使用预览图”始终作为兜底。
+- **更多页面、多个窗口一起换肤**：侧栏、输入卡、对话正文之外，资料空间、Dots、插件、代码审查等共用同一套 `data-app-shell-main-surface` 的页面也会透出壁纸，表面颜色改为壁纸色调的半透明色。额外的 Codex 窗口/分离窗口同样注入样式。
+- **输入栏去干扰**：关闭输入卡里的循环加载 shimmer、键盘导航时的环形高亮动画，以及输入卡范围内的所有循环 CSS 动画，避免毛玻璃上出现像进度条一样闪烁的线。
+- **省内存**：常驻只有一个很小的 Node 代理（实测约 45–50 MB 工作集）；没有常驻视频/场景渲染器，也没有管理器窗口。实时预览时才临时启动 Edge/Chrome 窗口并在其中加载 WebWallGL；关闭选择器后不保留。ffmpeg/ffprobe 只在换壁纸时短暂运行。
 - **用完即走**：关闭带壁纸的 Codex，代理会自动退出，调试端口随之消失。
 - **可调**：玻璃不透明度（默认 0.68）、模糊（16px）、遮罩（0.32）、玻璃颜色（自动或手动）、深浅模式都可以用一条命令调整。
 
@@ -36,7 +38,8 @@
 - **Microsoft Store 版 Codex 桌面版**（包名 `OpenAI.Codex`）。Codex CLI 和网页版不适用。
 - **Node.js 22.12+**。
 - **ffmpeg**（在 PATH 中，或用 `FFMPEG` 环境变量指定）。
-- 可选：Wallpaper Engine（仅在使用自带的壁纸选择器时需要；也可以直接 `set` 一张图片或视频）。
+- 可选：Wallpaper Engine 安装（仅在使用自带的壁纸选择器读取已下载项目时需要；也可以直接 `set` 一张图片或视频）。
+- 可选：Chrome 或 Edge（仅在选择器里实时运行场景/网页并截取时需要；找不到时会退回默认浏览器打开，只能使用视频帧/预览图）。
 
 ## 安装
 
@@ -69,19 +72,20 @@ node bin/codex-skin-lite.mjs install
 
 ## 换壁纸：用“Codex 换壁纸”
 
-`install` 会在桌面创建 **Codex 换壁纸**。双击它会打开一个本地选择器（默认浏览器），列出你**已下载的 Wallpaper Engine 壁纸**：
+`install` 会在桌面创建 **Codex 换壁纸**。双击它会启动本地选择器；选择器在一个**独立的 Chrome/Edge 窗口**里打开（使用临时浏览器配置，不占用你日常浏览器的标签页），列出你**已下载的 Wallpaper Engine 壁纸**：
 
 - 列表来自 Steam 库的 `steamapps\workshop\content\431960` 和 Wallpaper Engine 的 `projects` 目录，读取每个项目的 `project.json`（标题、类型、预览图）。
-- 顶部搜索框按标题过滤。
-- **默认只显示视频类**。场景/网页类需要 Wallpaper Engine 的场景渲染，lite 不渲染；勾选“显示场景/网页（仅预览图）”后才会列出它们。
+- 顶部搜索框按标题过滤；视频、场景、网页和其他项目都会直接列出。
 - **视频类**：右侧出现时长和“选择帧”滑块（秒）。拖动即可实时预览这一帧，点击“应用为 Codex 壁纸”后就固定在这一帧。抽取的是**原始视频文件**的帧，不会叠加任何 Wallpaper Engine 组件（时钟、音频可视化、粒子、脚本等）。
-- **场景 / 网页类（可选）**：没有可逐帧截取的视频文件。lite 只用项目自带的预览图（`preview.gif/jpg/png`）作为静态图片；不会运行场景、不会读取或应用其组件属性。预览图本身如果已包含作者录制的组件，或分辨率较低，lite 无法修复。
-- 应用后：只保存图片并重算配色——**玻璃色 / 遮罩色跟着这张壁纸重新生成**。如果 Codex 正以带壁纸模式运行，侧栏和输入卡的颜色立即更新；原生主题写入 `config.toml`，在下次启动 Codex 时生效。**最终写入的只有图片和配色，不包含任何场景组件。**
-- **不需要启动 Wallpaper Engine**；选择器只读取硬盘上的项目文件。视频帧由 ffmpeg 抽取。
+- **场景类**：点“实时运行”，选择器内嵌的 WebWallGL 会加载场景（不需要启动 Wallpaper Engine）。等画面到达想要的状态后，可以点“暂停”，再点“截取当前画面”。场景预览默认关闭 SceneScript、粒子和所有布尔用户属性，也不会播放场景音频。如果场景加载失败，可点“使用预览图”兜底。
+- **网页类**：点“实时运行”会在另一个本地端口的沙箱 iframe 里运行项目本身，可点击、拖动、等待动画。网页项目不能真正“暂停”，点击“截取当前画面”会把当前状态定格成图片。部分网页壁纸依赖 iCUE、Wallpaper Engine 的浏览器环境或外部 API，可能空白或卡住；如果实时运行/截取失败，请用“使用预览图”。
+- **使用预览图**：任何场景/网页项目都可以显式改用作者预览图（可能在录制时包含组件、分辨率较低）。
+- 应用后：只保存**一张图片**并重算配色——**玻璃色 / 遮罩色跟着这张壁纸重新生成**。如果 Codex 正以带壁纸模式运行，侧栏和输入卡的颜色立即更新；原生主题写入 `config.toml`，在下次启动 Codex 时生效。**最终写入的只有图片和配色，不包含任何场景组件，也不会让场景继续在 Codex 里运行。**
+- **不需要启动 Wallpaper Engine**。视频帧由 ffmpeg 抽取；场景预览由内嵌的 WebWallGL 在选择器窗口中临时渲染；网页项目也只在这个窗口里运行。
 
 如果列表为空：确认 Wallpaper Engine 已下载壁纸；或用环境变量 `WALLPAPER_ENGINE_DIR` 指向 WE 安装目录（例如 `D:\steam\...\common\wallpaper_engine`）。
 
-选择器页面底部有“关闭选择器”按钮；关闭后本地 Node 服务会立即退出。页面只监听 `127.0.0.1` 的随机端口，并带有一次性令牌。
+选择器页面底部有“关闭选择器”按钮；关闭后选择器的 Node 服务、独立浏览器窗口和临时调试端口都会退出。选择器只监听 `127.0.0.1` 的随机端口，并使用一次性令牌；实时截取时使用的浏览器调试端口也只在本机开放，且只有在选择器窗口存在时才会启动。找不到 Chrome/Edge 时会退回默认浏览器打开（此时无法实时截取，只能选视频帧/预览图）。
 
 也可以直接运行：
 
@@ -92,8 +96,8 @@ node bin/codex-skin-lite.mjs pick
 ## 内存占用
 
 - **常驻**：只有一个 Agent 进程（带壁纸的 Codex 运行时存在）。启动参数含 `--max-old-space-size=64`；本机实测 Windows 工作集约 **45–50 MB**，私有内存约 57 MB。Codex 退出后，端口关闭 120 秒内自动退出。
-- **换壁纸时**：短暂运行 ffmpeg/ffprobe 和选择器 Node 服务；选择器页面在浏览器中打开，浏览器标签的内存由浏览器自身管理，不属于 lite 常驻。
-- **没有**：视频播放器、WebWallGL/场景渲染器、WPF 管理器、托盘程序、自动轮播服务。
+- **换壁纸时**：短暂运行 ffmpeg/ffprobe、选择器 Node 服务，以及一个独立的 Chrome/Edge 选择器窗口。WebWallGL 只在这个窗口中加载；关闭选择器后不保留。浏览器窗口的内存属于浏览器，不计入常驻代理。
+- **没有**：常驻视频播放器、常驻 WebWallGL/场景渲染器、WPF 管理器、托盘程序、自动轮播服务；Wallpaper Engine 本身也不会被启动。
 - Codex 自身的进程和内存不算在 lite 内。完整版 Skin Studio 的渲染器+管理器通常按 GB 计。
 
 ## 常用命令
@@ -130,13 +134,15 @@ node bin/codex-skin-lite.mjs uninstall [--purge]
 1. **截帧**：`ffmpeg -ss N -i video.mp4 -frames:v 1` → `data/wallpaper.jpg`。
 2. **取色**：ffmpeg 把图片缩到 64×64 的原始 RGB，计算平均色/亮度/高饱和主色；据此决定深/浅模式，生成 Codex 原生的 `appearanceLightChromeTheme` / `appearanceDarkChromeTheme`，并派生出 `glassTint`（彩色玻璃）与 `scrimTint`（带色调的压暗）。
 3. **写原生主题**：只改 `~/.codex/config.toml` 的 `[desktop]` 段中 `appearanceTheme`、`appearanceLightChromeTheme`、`appearanceDarkChromeTheme` 三个键，其他配置原样保留；第一次修改前备份为 `config.toml.codex-lite-backup`。
-4. **注入背景**：启动器用官方 `ChatGPT.exe` 加上 `--remote-debugging-address=127.0.0.1 --remote-debugging-port=9335 --user-data-dir=<官方 profile>` 启动；代理通过本机 CDP 向主窗口插入一小段 CSS：
+4. **注入背景**：启动器用官方 `ChatGPT.exe` 加上 `--remote-debugging-address=127.0.0.1 --remote-debugging-port=9335 --user-data-dir=<官方 profile>` 启动；代理通过本机 CDP 向所有 Codex 应用窗口（主窗口、分离聊天窗口、其他应用视图）插入一小段 CSS：
    - 固定背景图（`body::before`）；
    - 带壁纸色调的压暗遮罩（`body::after`）；
    - 去掉 Codex 自带的顶部/底部渐隐和 `backing-*` 白底伪元素，避免出现黑条；
    - 侧栏和输入卡用 `::before` 载体做 DSH 风格玻璃（`blur(16px) saturate(1.8) brightness(1.04) contrast(1.01)`、彩色 tint、可读性底色、轻微高光与 1px 边缘），避免面板自身变成 `position:fixed` 后代的包含块；
-   - 对话正文区域保持透明，只透出压暗后的清晰壁纸。
-5. **保持**：代理每 2 秒检查样式是否存在（Codex 重载页面后自动补回）；关闭 Codex 后自动退出。
+   - 对话正文区域保持透明，只透出压暗后的清晰壁纸；
+   - 用壁纸色调覆盖 `[data-app-shell-main-surface]` 里的 surface/background CSS 变量，让资料空间、Dots、插件等页面也使用半透明表面而不是黑色底；
+   - 关闭输入卡内的循环 CSS 动画、Codex 的加载 shimmer 和键盘导航环形高亮动画，去掉输入栏上像进度条一样闪烁的线。
+5. **保持**：代理约每 1.5–2 秒检查所有应用窗口的样式是否存在（新开窗口、Codex 重载页面后自动补回）；关闭 Codex 后自动退出。
 
 ## 关于“直接打开 Codex”
 
@@ -157,14 +163,18 @@ Codex 没有 DSH 那样的插件扩展点。要把图片放到 Web 渲染层背�
 - 端口随 Codex 进程退出而关闭；关闭 Codex 或退出受管实例即可结束暴露。
 - 不要把端口转发、代理或隧道到其他机器；只在可信的个人设备上使用。
 - `install` 会在桌面创建备份 `Codex.lnk.codex-lite-backup`；`uninstall` 会还原原始快捷方式。
+- 选择器的实时预览会启动一个使用临时浏览器 profile 的 Chrome/Edge 窗口，并开启一个随机本机调试端口用于“截取当前画面”；关闭选择器后该窗口和端口会结束。网页项目运行在另一个本地源/sandbox iframe 中，无法读取选择器页面的令牌；场景预览关闭了 SceneScript。
 
 ## 已知限制
 
 - 仅 Windows + Microsoft Store 版 Codex；不适用于 Codex CLI、网页版。
-- 只支持静态图片，不播放视频、不渲染 Wallpaper Engine 的 Scene。要动态效果请用完整版 Skin Studio。
-- 场景/网页类默认不显示，也不能像视频那样任意选帧；勾选后只能使用作者预览图，可能含作者录制的组件、分辨率也可能不够。
-- lite 不加载、不应用 Wallpaper Engine 场景组件；它只处理图片和视频帧。
-- “Codex 换壁纸”是本地网页选择器（默认浏览器打开），不是原生窗口；它的 Node 服务只在选择时运行。
+- 最终写入 Codex 的始终是一张静态图片；不播放视频，不在 Codex 里运行场景或网页。要持续动态效果请用完整版 Skin Studio。
+- 场景/网页预览依赖项目本身：有的场景需要 Wallpaper Engine 的额外资源或 WebGL 特性，有的网页项目依赖 iCUE、外部登录或特定浏览器 API，可能空白、报错或很慢。失败时请用“使用预览图”；那张图可能包含作者录制的组件，分辨率也可能较低。
+- 场景预览默认关闭 SceneScript、粒子和布尔用户属性，但不保证隐藏场景里所有原生贴图/文字层；最终写入 Codex 的仍然只有截取出的图片，不包含可运行组件。
+- 实时运行和截取需要 Chrome 或 Edge；找不到时退化为默认浏览器打开，只能选视频帧/预览图。选择器打开期间会额外占用一个浏览器窗口。
+- 网页本身不能真正暂停；截取的是你点击按钮那一刻的画面。
+- “Codex 换壁纸”是本地选择器（独立 Chromium 窗口），不是原生窗口；它的 Node 服务只在选择时运行。
+- 资料空间、Dots 等页面的半透明样式依赖 Codex 当前使用的 CSS 变量名；Codex 大版本更新后可能需要同步调整 `src/css.mjs`。
 - 选择器与截帧依赖 `ffmpeg` / `ffprobe`（两者随常见 ffmpeg 发行包一起提供）。
 - Codex 的浏览器面板（内嵌网页）保持自身不透明背景，不参与壁纸。
 - Codex 更新可能改变 DOM 类名/结构；本项目用 `[class*="backing-"]`、`[class*="footer-"][class*="shiftWithTranscript"]` 等宽松选择器，但极端情况下可能需要更新 `src/css.mjs`。
@@ -194,8 +204,17 @@ lite 现在默认使用 DSH 风格玻璃：`blur(16px) saturate(1.8) brightness(
 **文字看不清？**
 提高 `--scrim`（例如 `0.45`）或 `--glass`（例如 `0.78`）；也可以 `tune --tint "#2a2a2a"` 把玻璃调暗。玻璃颜色默认跟随壁纸主色调。
 
-**场景壁纸怎么选不了？**
-lite 不渲染 Wallpaper Engine 场景，也不会加载/应用场景组件，所以默认只列视频类。如果只想用某个场景的静态预览图，勾选选择器里的“显示场景/网页（仅预览图）”——那不是逐帧，且可能包含作者录制的组件或分辨率较低。
+**场景/网页壁纸怎么用？**
+在选择器里选中项目，点“实时运行”，等画面出来后选择想要的状态。场景可以点“暂停”再“截取当前画面”；网页不能真正暂停，截取会定格当前画面。应用后写入 Codex 的只是那张图片，Codex 里不会运行动态场景或网页。如果实时运行失败、太慢或结果不对，点“使用预览图”。
+
+**CORSAIR Collection / Corsair-O-Tron 等网页项目为什么会空白？**
+这类自带网页壁纸依赖 iCUE 或 Wallpaper Engine 提供的浏览器 API，离开这些环境就可能报错或卡住。选择器会检测到脚本错误或截取超时并提示失败，此时请使用项目预览图，或换一个不依赖硬件驱动的网页壁纸。
+
+**输入框里还有闪线？**
+当前版本已关闭输入卡内所有循环 CSS 动画、Codex 的加载 shimmer 和键盘导航的环形高亮动画。如果 Codex 更新后再次出现，请提供截图/短视频，并检查 `src/css.mjs` 里的输入动画禁用规则。
+
+**资料空间 / Dot 等页面还是黑底？**
+当前版本会把所有 Codex 应用窗口纳入注入，并用壁纸色调覆盖 `[data-app-shell-main-surface]` 内的 surface 变量。如果某些面板仍是不透明黑色，通常是 Codex 新版本换了变量/类名，或该内容位于独立的内嵌浏览器面板中；前者可按 `src/css.mjs` 的同类规则追加，后者不支持壁纸透出。
 
 **端口被占用？**
 `--port 9336` 换一个端口；桌面图标的启动参数由 `install` 生成，需要重新 `install --port 9336`。
@@ -205,23 +224,27 @@ lite 不渲染 Wallpaper Engine 场景，也不会加载/应用场景组件，�
 
 ## 代码致敬 / Credits
 
-本项目是在阅读和实际使用以下项目后，**独立重写**的极简实现；没有复制它们的源码。思路、字段命名和 README 组织方式明显受益于它们：
+本项目是在阅读和实际使用以下项目后，**独立重写**的极简实现；除 MIT 许可的 WebWallGL 被原样内嵌/引用外，没有复制它们的源码。思路、字段命名和 README 组织方式明显受益于它们：
 
+- **[WebWallGL](https://github.com/oneincase/webwallgl)**（作者 [oneincase](https://github.com/oneincase)，MIT）
+  - 浏览器中的 Wallpaper Engine 场景渲染器。项目在 `vendor/webwallgl/` 中原样内嵌了 `webwallgl.global.min.js` 和它的 MIT 许可证，只用于选择器的场景实时预览与截取。
+  - 它让 lite 可以在不启动 Wallpaper Engine 的情况下选择场景状态，再把一帧图片写入 Codex；常驻代理和 Codex 本身不会加载这个渲染器。
 - **[Codex Skin Studio](https://github.com/Howltan-Neo/Codex-Skin-Studio)**（作者 [Howltan-Neo](https://github.com/Howltan-Neo)，MIT）
   - 它证明了通过本机 CDP 给 Codex 注入界面样式、以及读取 Codex 原生 `appearance*ChromeTheme` 字段的可行性。
   - 它的 9 包源码部署、Store 版启动器、`%LOCALAPPDATA%` profile 处理，都是本项目“为什么还要启动参数”的参照。
-  - 本项目把它的“视频/场景/管理器/库”大幅删减为“一张图 + 自动配色”，并重写了全部脚本。
+  - 本项目把它的“视频/场景/管理器/库”大幅删减为“选择时临时取一张图 + 自动配色”，并重写了全部脚本。
 - **[dsh-wallpaper-engine](https://github.com/elysia395/dsh-wallpaper-engine)**（作者 [elysia395](https://github.com/elysia395)，MIT）
   - 它把壁纸、暗化、玻璃和字体做成原生 DSH 插件，效果和可读性平衡得很好。
-  - lite 采用它的玻璃配方思路：`blur(16px) saturate(1.8) brightness(1.04) contrast(1.01)`、可读性底色、轻微高光/细边，以及玻璃/遮罩/模糊/深浅的调参模型；这部分被应用到 Codex 的侧栏和输入卡。lite 不渲染场景，因此也不会加载它的场景组件。
+  - lite 采用它的玻璃配方思路：`blur(16px) saturate(1.8) brightness(1.04) contrast(1.01)`、可读性底色、轻微高光/细边，以及玻璃/遮罩/模糊/深浅的调参模型；这部分被应用到 Codex 的侧栏、输入卡和其他页面表面。
+  - 选择器里的场景实时预览使用 WebWallGL 的 `createScene` / `httpSource` / 暂停与释放接口；DSH 插件的渲染适配代码是理解这些 API 的参考，但 lite 的加载页和截取流程是为了本项目另写的，也不包含 DSH 的运行时集成代码。
 - **[Codex Dynamic Skin](https://github.com/CCDawn/Codex-Dynamic-Skin)**（CCDawn）
-  - Skin Studio 的共享渲染器来自这个项目；lite 不使用实时场景渲染，但它是这条 Codex 皮肤工具链的上游基础。
+  - Skin Studio 的共享渲染器来自这个项目；lite 通过 WebWallGL 获得选择阶段的场景预览，最终仍只保存静态图片。它是这条 Codex 皮肤工具链的上游基础。
 - **21st.dev Base UI**
   - Skin Studio 的原生控件与组件组合参考；lite 没有管理器窗口，不直接使用，但在上游 README 致谢中出现。
 - **OpenAI Codex** 桌面客户端及其公开的 `config.toml` / CDP 行为。
 - 感谢所有愿意把自己折腾出来的皮肤工具开源的人。
 
-本项目采用 [MIT License](LICENSE)。上述项目的许可证和版权归各自作者所有。
+本项目采用 [MIT License](LICENSE)；内嵌的 WebWallGL 同样采用 MIT License，许可证原文在 [vendor/webwallgl/LICENSE](vendor/webwallgl/LICENSE)。上述其他项目的许可证和版权归各自作者所有。
 
 ## 免责声明
 

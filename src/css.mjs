@@ -32,6 +32,7 @@ export function buildCss(state) {
     ? `-webkit-backdrop-filter: blur(${blur}px) saturate(1.8) brightness(1.04) contrast(1.01); backdrop-filter: blur(${blur}px) saturate(1.8) brightness(1.04) contrast(1.01);`
     : '';
   const glassFill = rgba(tint, panelAlpha);
+  const pageTint = (alpha) => rgba(tint, alpha);
   return `
 /* CodeX-Skin-Studio-lite */
 html, body { background: transparent !important; }
@@ -81,6 +82,66 @@ aside.app-shell-left-panel::before {
   box-shadow: inset 0 0 0 1px ${edge}, inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 16px 40px ${isDark ? 'rgba(0, 0, 0, 0.22)' : 'rgba(0, 0, 0, 0.08)'};
 }
 ${isDark ? 'main, aside { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.38); }' : ''}
+
+/* The composer used to show moving highlight/shimmer lines that read as a
+   progress bar on top of the glass. Keep the input itself calm: no looping
+   animations, no loading shimmer overlays, and no animated focus snake. */
+[class*="ComposerLayoutRoot"],
+[class*="ComposerLayoutRoot"] *,
+[class*="ComposerLayoutRoot"] *::before,
+[class*="ComposerLayoutRoot"] *::after {
+  animation: none !important;
+}
+[class*="ComposerLayoutRoot"] [class*="shimmer"],
+[class*="ComposerLayoutRoot"] [class*="Shimmer"] {
+  display: none !important;
+}
+:is([data-composer-navigation-highlight],
+  [data-composer-navigation-selected][data-composer-navigation-open],
+  [data-composer-navigation-selected][aria-expanded="true"],
+  [data-composer-navigation-selected][data-state="open"]) {
+  animation: none !important;
+}
+:is([data-composer-navigation-highlight],
+  [data-composer-navigation-selected][data-composer-navigation-open],
+  [data-composer-navigation-selected][aria-expanded="true"],
+  [data-composer-navigation-selected][data-state="open"])::after {
+  content: none !important;
+  animation: none !important;
+}
+/* Other Codex views (Space, Dots, plugins, …) live in the same shell. Let the
+   wallpaper through their outer/inner surfaces too, and tint those surfaces
+   with the wallpaper palette instead of leaving them opaque black. */
+[data-app-shell-main-surface] {
+  --color-token-bg-primary: ${pageTint(0.28)} !important;
+  --color-token-bg-secondary: ${pageTint(0.44)} !important;
+  --color-token-main-surface-primary: ${pageTint(0.52)} !important;
+  --color-surface: ${pageTint(0.54)} !important;
+  --color-surface-secondary: ${pageTint(0.40)} !important;
+  --color-surface-tertiary: ${pageTint(0.55)} !important;
+  --color-surface-canvas: transparent !important;
+  --color-surface-elevated-secondary: ${pageTint(0.58)} !important;
+  --color-background-primary-soft: ${pageTint(0.62)} !important;
+  --color-background-primary-surface: ${pageTint(0.34)} !important;
+  --color-background-panel: ${pageTint(0.58)} !important;
+  --color-background-page-search: ${pageTint(0.52)} !important;
+  --color-background-artifact-preview: transparent !important;
+  --color-background-execution-output: ${pageTint(0.34)} !important;
+  --color-background-execution-traceback: ${pageTint(0.20)} !important;
+  --color-background-composer-action-bar: transparent !important;
+  --color-token-side-bar-background: transparent !important;
+  --composer-background-color: transparent !important;
+}
+/* Native loading/shimmer effects elsewhere are decorative; do not let them
+   flash across the glass UI. Text itself stays visible because only animation
+   is switched off here. */
+[class*="shimmer"],
+[class*="shimmer"] *,
+[class*="shimmer"]::before,
+[class*="shimmer"]::after,
+.typing-label {
+  animation: none !important;
+}
 `;
 }
 

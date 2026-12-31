@@ -8,15 +8,19 @@ import { applyWallpaper } from './apply.mjs';
 import { findFfmpeg } from './paths.mjs';
 import { DATA_DIR } from './paths.mjs';
 import { durationOf, scanLibrary } from './we-library.mjs';
+import {
+  startLiveServer, launchPickerWindow, killPickerWindow, capturePickerRegion, pickerTargetAlive, findBrowser,
+} from './live.mjs';
 
 const HTML = readFileSync(fileURLToPath(new URL('./picker.html', import.meta.url)), 'utf8');
 const MIME = { '.gif': 'image/gif', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
 
 function parseArgs(argv) {
-  const args = { port: 0, open: true, timeout: 1800 };
+  const args = { port: 0, open: true, timeout: 1800, headless: false };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--port') args.port = Number(argv[++i]);
     else if (argv[i] === '--no-open') args.open = false;
+    else if (argv[i] === '--headless') args.headless = true;
     else if (argv[i] === '--timeout') args.timeout = Number(argv[++i]);
   }
   return args;
@@ -30,7 +34,7 @@ function sendJson(res, code, object) {
 
 function serveFile(res, path, type) {
   if (!path || !existsSync(path)) return sendJson(res, 404, { error: '文件不存在' });
-  res.writeHead(200, { 'content-type': type, 'cache-control': 'max-age=300', 'x-content-type-options': 'nosniff' });
+  res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
   createReadStream(path).pipe(res);
 }
 
@@ -47,9 +51,16 @@ function readBody(req, limit = 1024 * 1024) {
   });
 }
 
+function safeIdOf(itemId) {
+  return itemId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+}
+
 function frameCachePath(itemId, t) {
-  const safeId = itemId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
-  return join(DATA_DIR, 'frames', `${safeId}-${Math.round(t * 20)}.jpg`);
+  return join(DATA_DIR, 'frames', `${safeIdOf(itemId)}-${Math.round(t * 20)}.jpg`);
+}
+
+function liveCapturePath(itemId) {
+  return join(DATA_DIR, 'live', `${safeIdOf(itemId)}.jpg`);
 }
 
 function extractFrame(file, t, out) {
@@ -68,11 +79,17 @@ export async function startPicker(argv = []) {
   const items = scanLibrary();
   const byId = new Map(items.map((item) => [item.id, item]));
   const token = randomBytes(12).toString('hex');
-  const cacheDir = join(DATA_DIR, 'frames');
-  if (!existsSync(cacheDir)) mkdirSync(cacheDir, { recursive: true });
+  for (const dir of ['frames', 'live']) {
+    const path = join(DATA_DIR, dir);
+    if (!existsSync(path)) mkdirSync(path, { recursive: true });
+  }
   const durations = new Map();
+  const live = await startLiveServer(items);
+  let managed = null;
   let lastActivity = Date.now();
   let server;
+  let closed = false;
+  let windowWatch = null;
 
   const getDuration = (item) => {
     if (!item.isVideo) return 0;
@@ -81,6 +98,16 @@ export async function startPicker(argv = []) {
   };
 
   const checkToken = (url) => url.searchParams.get('token') === token;
+
+  const shutdown = () => {
+    if (closed) return;
+    closed = true;
+    try { if (windowWatch) clearInterval(windowWatch); } catch { /* ignore */ }
+    killPickerWindow(managed);
+    managed = null;
+    try { live.server.close(); } catch { /* ignore */ }
+    try { server?.close(); } catch { /* ignore */ }
+  };
 
   const handler = async (req, res) => {
     lastActivity = Date.now();
@@ -93,17 +120,28 @@ export async function startPicker(argv = []) {
         return;
       }
       if (req.method === 'GET' && url.pathname === '/api/library') {
-        const items = [...byId.values()].map(({ id, title, type, author, source, isVideo, hasPreview }) => ({ id, title, type, author, source, isVideo, hasPreview }));
-        return sendJson(res, 200, { items });
+        const rows = [...byId.values()].map(({ id, title, type, author, source, isVideo, hasPreview }) => ({
+          id, title, type, author, source, isVideo, hasPreview,
+          livePath: type === 'scene' ? `scene/${id}/` : (type === 'web' ? `web/${id}/` : null),
+          hasCapture: !isVideo && existsSync(liveCapturePath(id)),
+        }));
+        return sendJson(res, 200, { items: rows, liveBase: live.base, captureReady: Boolean(managed) });
       }
       const item = byId.get(url.searchParams.get('id'));
       if (req.method === 'GET' && url.pathname === '/api/info') {
         if (!item) return sendJson(res, 404, { error: '未找到壁纸' });
-        return sendJson(res, 200, { id: item.id, title: item.title, type: item.type, isVideo: item.isVideo, hasPreview: item.hasPreview, duration: getDuration(item) });
+        return sendJson(res, 200, {
+          id: item.id, title: item.title, type: item.type, isVideo: item.isVideo, hasPreview: item.hasPreview,
+          duration: getDuration(item), hasCapture: !item.isVideo && existsSync(liveCapturePath(item.id)),
+        });
       }
       if (req.method === 'GET' && url.pathname === '/api/preview') {
         if (!item) return sendJson(res, 404, { error: '未找到壁纸' });
         return serveFile(res, item.preview, MIME[extname(item.preview || '').toLowerCase()] || 'application/octet-stream');
+      }
+      if (req.method === 'GET' && url.pathname === '/api/live-image') {
+        if (!item) return sendJson(res, 404, { error: '未找到壁纸' });
+        return serveFile(res, liveCapturePath(item.id), 'image/jpeg');
       }
       if (req.method === 'GET' && url.pathname === '/api/frame') {
         if (!item) return sendJson(res, 404, { error: '未找到壁纸' });
@@ -116,15 +154,33 @@ export async function startPicker(argv = []) {
         if (!existsSync(out) || statSync(out).size === 0) extractFrame(item.file, t, out);
         return serveFile(res, out, 'image/jpeg');
       }
+      if (req.method === 'POST' && url.pathname === '/api/live-capture') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        const selected = byId.get(body.id);
+        if (!selected) return sendJson(res, 404, { error: '未找到壁纸' });
+        if (!['scene', 'web'].includes(selected.type)) return sendJson(res, 400, { error: '只有场景/网页壁纸支持实时截取' });
+        if (!managed) {
+          return sendJson(res, 409, { error: '当前选择器不是在内置窗口里打开，无法实时截取；请重新运行 picker（需要 Edge 或 Chrome）。' });
+        }
+        if (!liveCapturePath(selected.id).endsWith('.jpg')) return sendJson(res, 400, { error: '无效的壁纸' });
+        const out = liveCapturePath(selected.id);
+        const tmp = `${out}.tmp-${process.pid}.jpg`;
+        try {
+          await capturePickerRegion(managed.wsUrl, body.rect, tmp);
+          renameSync(tmp, out);
+        } catch (error) {
+          try { if (existsSync(tmp)) renameSync(tmp, `${tmp}.failed`); } catch { /* ignore */ }
+          return sendJson(res, 500, { error: error.message });
+        }
+        return sendJson(res, 200, { ok: true });
+      }
       if (req.method === 'POST' && url.pathname === '/api/apply') {
         const body = JSON.parse((await readBody(req)) || '{}');
         const selected = byId.get(body.id);
         if (!selected) return sendJson(res, 404, { error: '未找到壁纸' });
-        if (!selected.isVideo && body.allowPreview !== true) {
-          return sendJson(res, 409, { error: 'lite 默认不应用场景/网页壁纸（不加载场景组件，也不渲染场景）。请选择视频类壁纸，或在选择器里显式勾选“显示场景/网页（仅预览图）”。' });
-        }
         let source;
         let at;
+        let sourceKind = 'video';
         if (selected.isVideo) {
           if (!selected.file || !existsSync(selected.file)) return sendJson(res, 409, { error: '视频文件不存在' });
           at = Number(body.at);
@@ -133,24 +189,40 @@ export async function startPicker(argv = []) {
           at = Math.max(0, Math.min(at, duration ? Math.max(0, duration - 0.05) : at));
           source = selected.file;
         } else {
-          if (!selected.preview || !existsSync(selected.preview)) return sendJson(res, 409, { error: '这个项目没有可用的预览图' });
-          source = selected.preview;
+          const capture = liveCapturePath(selected.id);
+          if (body.allowPreview === true) {
+            // An explicit "use preview" choice wins over an older live capture.
+            if (!selected.preview || !existsSync(selected.preview)) return sendJson(res, 409, { error: '这个项目没有可用的预览图' });
+            source = selected.preview;
+            sourceKind = 'preview';
+          } else if (['scene', 'web'].includes(selected.type) && existsSync(capture)) {
+            source = capture;
+            sourceKind = 'capture';
+          } else {
+            return sendJson(res, 409, {
+              error: selected.type === 'scene' || selected.type === 'web'
+                ? '请先“实时运行”并截取当前画面；或明确选择“使用预览图”。'
+                : '这个项目只能使用预览图；请先点击“使用预览图”。',
+            });
+          }
         }
         const result = await applyWallpaper(source, { at });
+        const kindNote = selected.isVideo ? `（第 ${Number(at).toFixed(1)} 秒）` : sourceKind === 'capture' ? '（实时截取画面）' : '（项目预览图）';
         return sendJson(res, 200, {
           ok: true,
           title: selected.title,
           frameAt: result.frame.at,
           mode: result.palette.mode,
           injected: result.injected,
+          sourceKind,
           note: result.injected
-            ? '壁纸已应用，玻璃配色已更新；原生强调色在下次启动 Codex 后生效。'
-            : '壁纸和配色已保存；请通过桌面 Codex 图标启动带壁纸的 Codex。',
+            ? `壁纸已应用${kindNote}，玻璃配色已更新；原生强调色在下次启动 Codex 后生效。`
+            : `壁纸和配色已保存${kindNote}；请通过桌面 Codex 图标启动带壁纸的 Codex。`,
         });
       }
       if (req.method === 'POST' && url.pathname === '/api/quit') {
         sendJson(res, 200, { ok: true });
-        setTimeout(() => { server.close(); process.exit(0); }, 120);
+        setTimeout(() => { shutdown(); process.exit(0); }, 150);
         return;
       }
       return sendJson(res, 404, { error: '未找到接口' });
@@ -169,16 +241,38 @@ export async function startPicker(argv = []) {
 
   const idleTimer = setInterval(() => {
     if (Date.now() - lastActivity > args.timeout * 1000) {
-      server.close();
+      shutdown();
       process.exit(0);
     }
   }, 30000);
   idleTimer.unref?.();
 
   console.log(`找到 ${items.length} 张已下载的 Wallpaper Engine 壁纸。`);
-  console.log(`选择器地址（在浏览器中打开）：${url}`);
-  console.log('选择后点击“应用”，完成后可在页面底部关闭选择器。');
+  console.log(`选择器地址：${url}`);
+  console.log('视频可直接选帧；场景/网页可点“实时运行”，暂停后截取当前画面。');
   if (args.open) {
-    spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', `Start-Process '${url}'`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    if (findBrowser()) {
+      try {
+        managed = await launchPickerWindow(url, { headless: args.headless });
+        if (managed) {
+          console.log('已打开独立选择器窗口（实时运行和截取都在这个窗口里进行）。');
+          if (process.env.CODEX_LITE_DEBUG) console.log(`CDP ${managed.debugPort} ${managed.wsUrl}`);
+          windowWatch = setInterval(async () => {
+            if (!managed || closed) return;
+            if (!(await pickerTargetAlive(managed.debugPort, url))) {
+              shutdown();
+              process.exit(0);
+            }
+          }, 5000);
+          windowWatch.unref?.();
+        }
+      } catch (error) {
+        console.warn(`独立窗口启动失败：${error.message}`);
+      }
+    }
+    if (!managed) {
+      console.warn('未启动独立 Edge/Chrome 窗口；实时截取不可用，只能使用预览图。');
+      spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', `Start-Process '${url}'`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    }
   }
 }

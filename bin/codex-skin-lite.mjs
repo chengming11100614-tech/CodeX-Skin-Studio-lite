@@ -128,6 +128,7 @@ async function main() {
     if (options['no-open']) pickerArgs.push('--no-open');
     if (options.port !== undefined) pickerArgs.push('--port', String(options.port));
     if (options.timeout !== undefined) pickerArgs.push('--timeout', String(options.timeout));
+    if (options.headless) pickerArgs.push('--headless');
     await startPicker(pickerArgs);
     return;
   }

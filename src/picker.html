@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Codex 壁纸 · 选择器</title>
 <style>
-  :root { color-scheme: dark; --bg:#111214; --panel:#1a1c1f; --panel2:#22252a; --line:#2f3339; --text:#e8e8e8; --muted:#9aa0a6; --accent:#e29765; }
+  :root { color-scheme: dark; --bg:#111214; --panel:#1a1c1f; --panel2:#22252a; --line:#2f3339; --text:#e8e8e8; --muted:#9aa0a6; --accent:#e29765; --danger:#f08a7a; }
   * { box-sizing: border-box; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font: 14px/1.5 "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif; }
   button, input { font: inherit; color: inherit; }
@@ -17,8 +17,6 @@
   .brand p { margin:4px 0 0; color:var(--muted); font-size:12px; }
   #search { margin:0 18px 12px; padding:9px 12px; background:#15171a; border:1px solid var(--line); border-radius:8px; outline:none; }
   #search:focus { border-color:var(--accent); }
-  .preview-toggle { display:flex; align-items:center; gap:8px; margin:0 18px 10px; color:var(--muted); font-size:12px; cursor:pointer; user-select:none; }
-  .preview-toggle input { accent-color:var(--accent); }
   #list { overflow:auto; flex:1; padding:0 10px 10px; }
   .card { display:flex; gap:10px; width:100%; text-align:left; padding:8px; margin-bottom:6px; border:1px solid transparent; border-radius:9px; background:transparent; cursor:pointer; }
   .card:hover { background:#202327; }
@@ -31,21 +29,32 @@
   .empty { color:var(--muted); padding:24px 14px; font-size:12px; }
   main { display:flex; flex-direction:column; min-width:0; min-height:0; }
   .placeholder { flex:1; display:grid; place-items:center; color:var(--muted); }
-  .detail { flex:1; display:flex; flex-direction:column; padding:22px 28px 16px; min-height:0; }
+  .detail { flex:1; display:flex; flex-direction:column; padding:22px 28px 16px; min-height:0; overflow:auto; }
   .hidden { display:none !important; }
   .head { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
   .head h2 { margin:0; font-size:17px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .badge { flex:none; font-size:11px; padding:2px 8px; border-radius:99px; background:#2a2e34; color:var(--muted); }
   .badge.video { background:rgba(226,151,101,.18); color:var(--accent); }
-  .stage { position:relative; flex:1; min-height:200px; display:grid; place-items:center; background:#0a0b0d; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .badge.scene { background:rgba(126,171,255,.15); color:#9dc0ff; }
+  .badge.web { background:rgba(139,219,152,.14); color:#9ad9a5; }
+  .stage { position:relative; width:100%; max-width:1120px; aspect-ratio:16/9; margin:0 auto; flex:none; display:grid; place-items:center; background:#0a0b0d; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
   .stage img { max-width:100%; max-height:100%; object-fit:contain; display:block; }
-  .spinner { position:absolute; padding:6px 12px; border-radius:99px; background:rgba(0,0,0,.65); color:#ddd; font-size:12px; }
+  .liveframe { position:absolute; inset:0; width:100%; height:100%; border:0; background:#000; }
+  .spinner { position:absolute; z-index:2; padding:6px 12px; border-radius:99px; background:rgba(0,0,0,.65); color:#ddd; font-size:12px; }
   .timebox { margin-top:14px; }
   .row { display:flex; align-items:center; gap:10px; }
   .row .label { width:64px; color:var(--muted); font-size:12px; }
   #slider { flex:1; accent-color:var(--accent); }
   #sec { width:78px; padding:5px 8px; background:#15171a; border:1px solid var(--line); border-radius:6px; text-align:right; }
   .hint { color:var(--muted); font-size:12px; margin-top:4px; }
+  .livebox { margin-top:12px; }
+  .livebar { flex-wrap:wrap; }
+  .btn { padding:6px 11px; border:1px solid var(--line); background:#202327; border-radius:7px; color:#d8dadd; cursor:pointer; font-size:12px; }
+  .btn:hover:not(:disabled) { background:#292d33; }
+  .btn.primary { background:rgba(226,151,101,.16); border-color:rgba(226,151,101,.55); color:var(--accent); }
+  .btn:disabled { opacity:.4; cursor:default; }
+  .live-status { color:var(--muted); font-size:12px; }
+  .live-status.error { color:var(--danger); }
   .note { margin-top:12px; padding:9px 12px; border-radius:8px; background:#1b1e22; color:var(--muted); font-size:12px; }
   .actions { margin-top:14px; }
   #apply { padding:9px 18px; border:0; border-radius:8px; background:var(--accent); color:#1a120b; font-weight:650; cursor:pointer; }
@@ -65,9 +74,6 @@
       <p>从你已下载的 Wallpaper Engine 壁纸里选一张</p>
     </div>
     <input id="search" type="search" placeholder="搜索标题…" autocomplete="off">
-    <label class="preview-toggle" title="场景/网页类需要渲染；lite 默认不应用它们，只取视频原始帧">
-      <input id="show-previews" type="checkbox"> 显示场景/网页（仅预览图）
-    </label>
     <div id="list"><div class="empty">正在读取壁纸库…</div></div>
   </aside>
   <main>
@@ -76,6 +82,8 @@
       <div class="head"><h2 id="title"></h2><span id="badge" class="badge"></span></div>
       <div class="stage">
         <img id="preview" alt="">
+        <iframe id="liveframe" class="liveframe hidden" title="壁纸实时预览"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-pointer-lock"></iframe>
         <div id="spinner" class="spinner hidden">正在准备预览…</div>
       </div>
       <div id="timebox" class="timebox hidden">
@@ -87,6 +95,17 @@
         </div>
         <div class="hint" id="hint"></div>
       </div>
+      <div id="livebox" class="livebox hidden">
+        <div class="row livebar">
+          <button id="run-live" class="btn primary">实时运行</button>
+          <button id="pause-live" class="btn hidden">暂停</button>
+          <button id="capture-live" class="btn hidden">截取当前画面</button>
+          <button id="stop-live" class="btn hidden">退出实时</button>
+          <button id="use-preview" class="btn hidden">使用预览图</button>
+          <span id="live-status" class="live-status"></span>
+        </div>
+        <div class="hint" id="live-hint"></div>
+      </div>
       <div id="note" class="note hidden"></div>
       <div class="row actions">
         <button id="apply">应用为 Codex 壁纸</button>
@@ -94,7 +113,7 @@
       </div>
     </div>
     <footer>
-      <span>只取视频原始帧或静态图片；不加载、不应用 Wallpaper Engine 的场景组件。</span>
+      <span>视频取原始帧；场景由 WebWallGL 实时渲染，网页在独立窗口运行，挑好状态后暂停截取。组件默认关闭，不常驻引擎。</span>
       <button id="quit">关闭选择器</button>
     </footer>
   </main>
@@ -103,20 +122,25 @@
 const token = new URLSearchParams(location.search).get('token') || '';
 const $ = (s) => document.querySelector(s);
 const api = (path, extra = '') => `/${path}?token=${encodeURIComponent(token)}${extra}`;
-let items = [], selected = null, duration = 0, timer = null, previewSeq = 0, frameSeq = 0;
+const previewImg = $('#preview');
+const liveframe = $('#liveframe');
+
+let items = [], selected = null, duration = 0, timer = null;
+let previewSeq = 0, frameSeq = 0, liveSeq = 0, liveBase = '';
+let captured = false, allowPreview = false, liveActive = false, liveReady = false, livePaused = false, applying = false, liveFailed = false;
 
 const TYPE_LABEL = { video: '视频', scene: '场景', web: '网页', application: '应用', other: '其他' };
 
 function typeLabel(type) { return TYPE_LABEL[type] || type || '壁纸'; }
+function isLiveType(it) { return Boolean(it && (it.type === 'scene' || it.type === 'web')); }
 
-function visibleItems() {
-  const showPreviews = $('#show-previews').checked;
-  return items.filter((it) => showPreviews || it.isVideo);
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 function renderList(filter = '') {
   const q = filter.trim().toLowerCase();
-  const rows = visibleItems().filter((it) => !q || it.title.toLowerCase().includes(q));
+  const rows = items.filter((it) => !q || it.title.toLowerCase().includes(q));
   const list = $('#list');
   if (!items.length) {
     list.innerHTML = '<div class="empty">没有找到已下载的 Wallpaper Engine 项目。<br><br>请确认 Wallpaper Engine 已安装并订阅/下载过壁纸；也可以通过环境变量 WALLPAPER_ENGINE_DIR 指定安装目录。</div>';
@@ -124,7 +148,7 @@ function renderList(filter = '') {
   }
   list.innerHTML = '';
   if (!rows.length) {
-    list.innerHTML = '<div class="empty">没有可用的视频类壁纸。<br><br>lite 不渲染 Wallpaper Engine 场景，也不会应用场景组件。想使用场景/网页项目的预览图（可能含作者组件、分辨率较低），请勾选上方的“显示场景/网页（仅预览图）”。</div>';
+    list.innerHTML = '<div class="empty">没有匹配的壁纸。</div>';
     return;
   }
   for (const it of rows) {
@@ -137,61 +161,139 @@ function renderList(filter = '') {
     b.onclick = () => select(it);
     list.appendChild(b);
   }
-  if (!rows.length) list.innerHTML = '<div class="empty">没有匹配的壁纸。</div>';
 }
 
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function baseNote(it) {
+  if (it.type === 'scene') return '场景可实时运行（WebWallGL）。SceneScript、粒子和布尔组件默认关闭；挑好状态后暂停并截取当前画面。实时渲染失败时可使用预览图。';
+  if (it.type === 'web') return '网页项目会在独立本地窗口中运行，可交互。挑好状态后点“截取当前画面”；网页本身无法暂停，截取即定格。失败时可使用预览图。';
+  return '该类项目不支持实时运行，只能使用项目预览图。';
 }
 
-async function select(it) {
-  selected = it; duration = 0;
-  try { localStorage.setItem('codex-lite-last', it.id); } catch {}
+function setLiveStatus(text, error = false) {
+  const el = $('#live-status');
+  el.textContent = text;
+  el.classList.toggle('error', Boolean(error));
+}
+
+function updateApplyState() {
+  $('#apply').disabled = applying || !selected || (!selected.isVideo && !captured && !allowPreview);
+}
+
+function syncLiveUi() {
+  const nonVideo = Boolean(selected && !selected.isVideo);
+  const canLive = Boolean(selected && isLiveType(selected));
+  $('#livebox').classList.toggle('hidden', !nonVideo);
+  $('#run-live').classList.toggle('hidden', !canLive || liveActive);
+  $('#run-live').disabled = !liveBase;
+  $('#stop-live').classList.toggle('hidden', !liveActive);
+  $('#capture-live').classList.toggle('hidden', !liveActive);
+  $('#capture-live').disabled = !liveReady;
+  const scene = Boolean(selected && selected.type === 'scene');
+  $('#pause-live').classList.toggle('hidden', !(liveActive && scene));
+  $('#pause-live').disabled = !liveReady;
+  $('#pause-live').textContent = livePaused ? '继续' : '暂停';
+  $('#use-preview').classList.toggle('hidden', !nonVideo);
+  $('#use-preview').disabled = !(selected && selected.hasPreview);
+  if (!selected || selected.isVideo) { $('#live-hint').textContent = ''; return; }
+  if (!canLive) { $('#live-hint').textContent = '该类项目不支持实时运行，请使用预览图。'; return; }
+  if (selected.type === 'scene') {
+    $('#live-hint').textContent = '场景由 WebWallGL 实时渲染；SceneScript、粒子和布尔组件默认关闭。';
+  } else {
+    $('#live-hint').textContent = '网页壁纸可以点击、拖动等交互；截取会定格当前画面。';
+  }
+}
+
+function stopLiveFrame() {
+  liveSeq++;
+  liveActive = false;
+  liveReady = false;
+  livePaused = false;
+  liveFailed = false;
+  try { liveframe.onload = null; liveframe.src = 'about:blank'; } catch (e) {}
+  liveframe.classList.add('hidden');
+  previewImg.classList.remove('hidden');
+  $('#spinner').classList.add('hidden');
+  syncLiveUi();
+}
+
+function showStatic() {
+  stopLiveFrame();
+  if (!selected || selected.isVideo) return;
+  const seq = ++previewSeq;
+  $('#spinner').classList.remove('hidden');
+  previewImg.onload = () => { if (seq === previewSeq) $('#spinner').classList.add('hidden'); };
+  previewImg.onerror = () => {
+    if (seq === previewSeq) {
+      $('#spinner').classList.add('hidden');
+      $('#status').textContent = '预览图加载失败';
+    }
+  };
+  if (captured && selected.hasCapture) previewImg.src = api('api/live-image', `&id=${selected.id}&v=${Date.now()}`);
+  else previewImg.src = api('api/preview', `&id=${selected.id}&v=${Date.now()}`);
+}
+
+function select(it) {
+  stopLiveFrame();
+  selected = it;
+  duration = 0;
+  captured = false;
+  allowPreview = false;
+  applying = false;
+  previewSeq++;
+  frameSeq++;
+  try { localStorage.setItem('codex-lite-last', it.id); } catch (e) {}
   renderList($('#search').value);
   $('#placeholder').classList.add('hidden');
   $('#detail').classList.remove('hidden');
   $('#title').textContent = it.title;
   $('#badge').textContent = typeLabel(it.type);
-  $('#badge').className = 'badge' + (it.isVideo ? ' video' : '');
+  $('#badge').className = 'badge' + (it.type === 'video' ? ' video' : (it.type === 'scene' ? ' scene' : (it.type === 'web' ? ' web' : '')));
   $('#status').textContent = '';
   $('#note').classList.add('hidden');
   $('#timebox').classList.add('hidden');
-  $('#spinner').classList.remove('hidden');
-  const seq = ++previewSeq;
-  const img = $('#preview');
-  img.removeAttribute('src');
+  $('#spinner').classList.add('hidden');
+  previewImg.removeAttribute('src');
+  setLiveStatus('');
 
   if (!it.isVideo) {
-    img.onload = () => { $('#spinner').classList.add('hidden'); };
-    img.onerror = () => { $('#spinner').classList.add('hidden'); $('#note').textContent = '这个项目没有预览图，lite 无法使用它。'; $('#note').classList.remove('hidden'); };
-    img.src = api('api/preview', `&id=${it.id}`);
-    $('#note').textContent = it.type === 'scene'
-      ? '只使用项目预览图，不会加载或应用场景组件；预览图若包含作者录制的组件（时钟、音频条等）无法从图片中拆掉，分辨率也可能较低。'
-      : (it.type === 'web' ? '只使用项目预览图作为静态壁纸；不运行网页项目。' : '使用这张图片作为壁纸。');
+    captured = Boolean(it.hasCapture);
+    if (captured) {
+      $('#note').textContent = '已载入上次截取的画面；可重新实时运行并截取。';
+    } else {
+      $('#note').textContent = baseNote(it);
+    }
     $('#note').classList.remove('hidden');
+    updateApplyState();
+    syncLiveUi();
+    showStatic();
     return;
   }
 
-  try {
-    const info = await (await fetch(api('api/info', `&id=${it.id}`))).json();
-    if (seq !== previewSeq) return;
-    duration = Number(info.duration) || 0;
-    const initial = duration > 0 ? Math.min(5, Math.max(0, duration - 0.1)) : 0;
-    $('#slider').max = String(duration || 10);
-    $('#slider').value = String(initial);
-    $('#sec').value = initial.toFixed(1);
-    $('#sec').max = String(duration || '');
-    $('#note').textContent = duration ? '拖动滑块选择要固定的那一帧；应用后 Codex 里显示的就是它。' : '无法读取视频时长，仍可手动输入秒数尝试。';
-    $('#note').classList.remove('hidden');
-    $('#timebox').classList.remove('hidden');
-    $('#hint').textContent = `时长 ${duration.toFixed(1)} 秒`;
-    loadFrame(initial);
-  } catch (e) {
-    if (seq !== previewSeq) return;
-    $('#spinner').classList.add('hidden');
-    $('#note').textContent = '读取视频信息失败：' + e.message;
-    $('#note').classList.remove('hidden');
-  }
+  updateApplyState();
+  syncLiveUi();
+  (async () => {
+    const seq = previewSeq;
+    try {
+      const info = await (await fetch(api('api/info', `&id=${it.id}`))).json();
+      if (seq !== previewSeq) return;
+      duration = Number(info.duration) || 0;
+      const initial = duration > 0 ? Math.min(5, Math.max(0, duration - 0.1)) : 0;
+      $('#slider').max = String(duration || 10);
+      $('#slider').value = String(initial);
+      $('#sec').value = initial.toFixed(1);
+      $('#sec').max = String(duration || '');
+      $('#note').textContent = duration ? '拖动滑块选择要固定的那一帧；应用后 Codex 里显示的就是它。' : '无法读取视频时长，仍可手动输入秒数尝试。';
+      $('#note').classList.remove('hidden');
+      $('#timebox').classList.remove('hidden');
+      $('#hint').textContent = `时长 ${duration.toFixed(1)} 秒`;
+      loadFrame(initial);
+    } catch (e) {
+      if (seq !== previewSeq) return;
+      $('#spinner').classList.add('hidden');
+      $('#note').textContent = '读取视频信息失败：' + e.message;
+      $('#note').classList.remove('hidden');
+    }
+  })();
 }
 
 function loadFrame(t) {
@@ -199,10 +301,9 @@ function loadFrame(t) {
   t = Math.max(0, Math.min(Number(t) || 0, duration ? Math.max(0, duration - 0.05) : t));
   const seq = ++frameSeq;
   $('#spinner').classList.remove('hidden');
-  const img = $('#preview');
-  img.onload = () => { if (seq === frameSeq) $('#spinner').classList.add('hidden'); };
-  img.onerror = () => { if (seq === frameSeq) { $('#spinner').classList.add('hidden'); $('#status').textContent = '预览帧提取失败'; } };
-  img.src = api('api/frame', `&id=${selected.id}&t=${t.toFixed(2)}&v=${Date.now()}`);
+  previewImg.onload = () => { if (seq === frameSeq) $('#spinner').classList.add('hidden'); };
+  previewImg.onerror = () => { if (seq === frameSeq) { $('#spinner').classList.add('hidden'); $('#status').textContent = '预览帧提取失败'; } };
+  previewImg.src = api('api/frame', `&id=${selected.id}&t=${t.toFixed(2)}&v=${Date.now()}`);
 }
 
 function onTimeInput(value) {
@@ -213,42 +314,158 @@ function onTimeInput(value) {
   timer = setTimeout(() => loadFrame(t), 220);
 }
 
+function runLive() {
+  if (!selected || !isLiveType(selected) || !liveBase) return;
+  stopLiveFrame();
+  liveActive = true;
+  liveReady = false;
+  livePaused = false;
+  liveFailed = false;
+  allowPreview = false;
+  const seq = liveSeq;
+  previewImg.classList.add('hidden');
+  liveframe.classList.remove('hidden');
+  $('#spinner').textContent = '正在启动实时预览…';
+  $('#spinner').classList.remove('hidden');
+  setLiveStatus(selected.type === 'scene' ? 'WebWallGL 正在装配场景…' : '正在加载网页壁纸…');
+  liveframe.onload = () => {
+    if (seq !== liveSeq) return;
+    if (selected && selected.type === 'web' && !liveFailed) {
+      liveReady = true;
+      $('#spinner').classList.add('hidden');
+      setLiveStatus('网页已加载，可交互；点“截取当前画面”定格。');
+      syncLiveUi();
+    }
+  };
+  liveframe.src = `${liveBase}/${selected.livePath}`;
+  updateApplyState();
+  syncLiveUi();
+  setTimeout(() => {
+    if (seq === liveSeq && liveActive && !liveReady) {
+      setLiveStatus('实时预览还没有就绪；可以继续等待，或点“使用预览图”。', true);
+    }
+  }, 25000);
+}
+
+async function captureLive() {
+  if (!selected || !liveActive || !liveReady) return;
+  const rect = liveframe.getBoundingClientRect();
+  if (!(rect.width > 0) || !(rect.height > 0)) { setLiveStatus('预览区域为空，无法截取。', true); return; }
+  $('#capture-live').disabled = true;
+  setLiveStatus('正在截取当前画面…');
+  try {
+    const res = await fetch(api('api/live-capture'), {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: selected.id, rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height } }),
+    });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+    captured = true;
+    allowPreview = false;
+    selected.hasCapture = true;
+    stopLiveFrame();
+    $('#note').textContent = '已截取当前画面；点“应用为 Codex 壁纸”即可，也可以重新实时运行再截取。';
+    showStatic();
+    updateApplyState();
+    setLiveStatus('已截取当前画面。');
+  } catch (e) {
+    liveReady = false;
+    liveFailed = true;
+    setLiveStatus('截取失败：' + e.message + '；可退出实时并使用预览图。', true);
+    syncLiveUi();
+  }
+}
+
+function usePreview() {
+  if (!selected || selected.isVideo || !selected.hasPreview) return;
+  stopLiveFrame();
+  allowPreview = true;
+  captured = false;
+  $('#note').textContent = '将使用项目预览图；它可能包含作者录制的组件，分辨率也可能较低。';
+  updateApplyState();
+  showStatic();
+  setLiveStatus('已选择使用项目预览图。');
+  updateApplyState();
+}
+
+$('#run-live').addEventListener('click', runLive);
+$('#capture-live').addEventListener('click', captureLive);
+$('#stop-live').addEventListener('click', () => {
+  stopLiveFrame();
+  showStatic();
+  setLiveStatus('');
+  updateApplyState();
+});
+$('#use-preview').addEventListener('click', usePreview);
+$('#pause-live').addEventListener('click', () => {
+  if (!selected || selected.type !== 'scene' || !liveActive) return;
+  try {
+    liveframe.contentWindow.postMessage({ source: 'codex-skin-lite-picker', type: livePaused ? 'resume' : 'pause' }, '*');
+    livePaused = !livePaused;
+    $('#pause-live').textContent = livePaused ? '继续' : '暂停';
+    setLiveStatus(livePaused ? '已暂停，可以放心截取当前画面。' : '已继续运行。');
+  } catch (e) {
+    setLiveStatus('暂停失败：' + e.message, true);
+  }
+});
+
+window.addEventListener('message', (event) => {
+  if (!liveActive || event.source !== liveframe.contentWindow) return;
+  const data = event.data || {};
+  if (data.source !== 'codex-skin-lite-live') return;
+  if (data.type === 'loading') {
+    liveReady = false;
+    $('#spinner').classList.remove('hidden');
+    setLiveStatus('WebWallGL 正在装配场景…');
+    syncLiveUi();
+  } else if (data.type === 'ready' || data.type === 'running') {
+    liveReady = true;
+    $('#spinner').classList.add('hidden');
+    setLiveStatus('场景运行中。可点“暂停”定格，再截取当前画面。');
+    syncLiveUi();
+  } else if (data.type === 'error') {
+    liveFailed = true;
+    liveReady = false;
+    $('#spinner').classList.add('hidden');
+    setLiveStatus('实时运行失败：' + (data.message || '未知错误') + '；可退出实时并使用预览图。', true);
+    syncLiveUi();
+  } else if (data.type === 'paused' || data.type === 'state') {
+    livePaused = data.paused === true;
+    $('#pause-live').textContent = livePaused ? '继续' : '暂停';
+    setLiveStatus(livePaused ? '场景已暂停，可以截取当前画面。' : '场景运行中。');
+    syncLiveUi();
+  }
+});
+
 $('#slider').addEventListener('input', (e) => onTimeInput(e.target.value));
 $('#sec').addEventListener('input', (e) => { const t = Number(e.target.value); if (Number.isFinite(t)) { $('#slider').value = String(t); onTimeInput(t); } });
 $('#search').addEventListener('input', (e) => renderList(e.target.value));
-$('#show-previews').addEventListener('change', () => {
-  renderList($('#search').value);
-  if (selected && !visibleItems().some((it) => it.id === selected.id)) {
-    selected = null;
-    $('#detail').classList.add('hidden');
-    $('#placeholder').classList.remove('hidden');
-    previewSeq++;
-    frameSeq++;
-  }
-});
 
 $('#apply').addEventListener('click', async () => {
   if (!selected) return;
   const at = selected.isVideo ? Number($('#sec').value) : undefined;
   if (selected.isVideo && (at === undefined || Number.isNaN(at))) { $('#status').textContent = '请填写正确的秒数。'; return; }
-  $('#apply').disabled = true;
+  applying = true;
+  updateApplyState();
   $('#status').textContent = '正在生成壁纸和配色…';
   try {
-    const res = await fetch(api('api/apply'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: selected.id, at, allowPreview: $('#show-previews').checked }) });
+    const res = await fetch(api('api/apply'), {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: selected.id, at, allowPreview }),
+    });
     const body = await res.json();
     if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
-    $('#status').textContent = body.injected
-      ? `已应用${selected.isVideo ? `（第 ${Number(at).toFixed(1)} 秒）` : ''}；玻璃配色已更新，原生强调色在下次启动 Codex 时生效。`
-      : `已保存${selected.isVideo ? `（第 ${Number(at).toFixed(1)} 秒）` : ''}；请用桌面 Codex 图标重新启动以显示壁纸。`;
+    $('#status').textContent = body.note || '壁纸已应用，玻璃配色已更新。';
   } catch (e) {
     $('#status').textContent = '应用失败：' + e.message;
   } finally {
-    $('#apply').disabled = false;
+    applying = false;
+    updateApplyState();
   }
 });
 
 $('#quit').addEventListener('click', async () => {
-  try { await fetch(api('api/quit'), { method: 'POST' }); } catch {}
+  try { await fetch(api('api/quit'), { method: 'POST' }); } catch (e) {}
   window.close();
   document.body.innerHTML = '<div style="padding:40px;color:#9aa0a6">已关闭选择器，可以关闭此页面。</div>';
 });
@@ -258,11 +475,11 @@ $('#quit').addEventListener('click', async () => {
     const res = await fetch(api('api/library'));
     const data = await res.json();
     items = data.items || [];
+    liveBase = data.liveBase || '';
     renderList();
     const preselect = new URLSearchParams(location.search).get('select');
     const last = localStorage.getItem('codex-lite-last');
-    const visible = visibleItems();
-    const found = visible.find((it) => it.id === preselect) || visible.find((it) => it.id === last);
+    const found = items.find((it) => it.id === preselect) || items.find((it) => it.id === last);
     if (found) select(found);
   } catch (e) {
     $('#list').innerHTML = `<div class="empty">读取壁纸库失败：${escapeHtml(e.message)}</div>`;

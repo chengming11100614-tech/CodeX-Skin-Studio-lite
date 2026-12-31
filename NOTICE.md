@@ -8,9 +8,24 @@ Skin Studio, or DeepSeek Harness.
 
 This project exists because the following open-source projects explored the
 problem first. Their ideas, observed behaviour, and documentation shaped this
-implementation. **No source code from them is copied into this repository**;
-the scripts here were written from scratch after reading, running, and probing
-the Codex desktop client and the projects below.
+implementation. The only third-party source included here is the
+MIT-licensed WebWallGL runtime described below; everything else was written
+from scratch after reading, running, and probing the Codex desktop client and
+the projects below.
+
+### WebWallGL (vendored)
+
+- Author: [oneincase](https://github.com/oneincase)
+- Source: https://github.com/oneincase/webwallgl
+- License: MIT (copied verbatim to `vendor/webwallgl/LICENSE`)
+- Bundled file: `vendor/webwallgl/webwallgl.global.min.js`
+
+WebWallGL is a browser-side Wallpaper Engine scene renderer. It is loaded only
+in the picker's temporary Edge/Chrome window when the user chooses
+"实时运行" for a Scene project. It is never loaded by the Codex renderer or by
+the resident Node agent. The loading page, watching for errors, pausing and
+capture flow are implemented in this project; the renderer itself is the
+unmodified upstream bundle.
 
 ### Codex Skin Studio
 
@@ -29,9 +44,11 @@ What we learned:
   `--user-data-dir`, and of keeping codex theming non-invasive.
 - README structure and the habit of documenting risks honestly.
 
-CodeX-Skin-Studio-lite is a deliberately much smaller take: a single static
-wallpaper, automatic palette derivation, no video, no scene renderer, no
-manager window, and no autoplay.
+CodeX-Skin-Studio-lite is a deliberately much smaller take: what goes into
+Codex is always one still image, the palette is derived automatically, and
+there is no manager window, playlist or autoplay. A scene or web wallpaper can
+be previewed temporarily in the picker (scenes via the vendored WebWallGL) and
+then captured as that one image; it does not keep running in Codex.
 
 ### dsh-wallpaper-engine (DSH Wallpaper Engine)
 
@@ -48,6 +65,9 @@ What we learned:
   instead of hard-coding a single look.
 - Native integration feeling: the wallpaper and the UI should look like one
   surface, without abrupt hard-edged panels.
+- Its WebWallGL renderer adapter was a reference for understanding the
+  `createScene` / `httpSource` / pause / release API. The picker's own live
+  page and capture flow are implemented separately in this project.
 
 ### Codex Dynamic Skin
 
@@ -56,8 +76,9 @@ What we learned:
 - License: see the repository
 
 Codex Skin Studio credits this project as the source of its shared renderer.
-CodeX-Skin-Studio-lite uses no live scene renderer, so none of that code is
-used here; it is acknowledged as part of the upstream lineage.
+CodeX-Skin-Studio-lite uses WebWallGL only for temporary Scene previews in the
+picker and saves a still image; no code from Codex Dynamic Skin is included. It
+is acknowledged as part of the upstream lineage.
 
 ### 21st.dev Base UI
 
@@ -71,15 +92,18 @@ upstream lineage.
 
 - Codex desktop client (`OpenAI.Codex`, Microsoft Store build) — the host
   application whose local CDP interface and `config.toml` settings are used.
-- Wallpaper Engine — the user's source of dynamic wallpapers; this project only
-  extracts a still frame from a video file, with ffmpeg, and does not bundle or
-  call Wallpaper Engine.
+- Wallpaper Engine — the user's source of dynamic wallpapers. This project
+  extracts video frames with ffmpeg and reads Scene/Web project files for
+  picker previews (scenes are rendered by WebWallGL); it does not bundle or
+  call the Wallpaper Engine application itself.
 
 ## Licenses
 
 This project is released under the MIT License; see [LICENSE](LICENSE).
-The projects credited above retain their own copyright and licenses. Refer to
-their repositories for their license texts.
+WebWallGL is also MIT-licensed and is vendored verbatim; its license text is
+at [vendor/webwallgl/LICENSE](vendor/webwallgl/LICENSE). The other projects
+credited above retain their own copyright and licenses. Refer to their
+repositories for their license texts.
 
 ## Contact
 

@@ -1,0 +1,448 @@
+/**
+ * Live preview for Scene / Web Wallpaper Engine projects.
+ *
+ * The picker runs its own short-lived Chromium window. Scene projects are
+ * rendered with the bundled WebWallGL runtime; web projects run in an
+ * iframe on a separate local origin. A still frame is captured through CDP
+ * only when the user explicitly asks for it.
+ */
+import http from 'node:http';
+import net from 'node:net';
+import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import {
+  createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync,
+} from 'node:fs';
+import { extname, join, relative, resolve, sep } from 'node:path';
+import { DATA_DIR } from './paths.mjs';
+import { CdpPage } from './cdp.mjs';
+
+const ROOT = resolve(join(import.meta.dirname, '..'));
+const ENGINE_PATH = join(ROOT, 'vendor', 'webwallgl', 'webwallgl.global.min.js');
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.bmp': 'image/bmp',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.wasm': 'application/wasm',
+  '.pkg': 'application/octet-stream',
+  '.tex': 'application/octet-stream',
+  '.mdl': 'application/octet-stream',
+  '.vert': 'text/plain; charset=utf-8',
+  '.frag': 'text/plain; charset=utf-8',
+  '.glsl': 'text/plain; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+};
+
+const WE_SHIM = `<script>
+(function () {
+  function reportError(message) {
+    try { parent.postMessage({ source: 'codex-skin-lite-live', type: 'error', message: String(message || '未知错误') }, '*'); } catch (e) {}
+  }
+  window.addEventListener('error', function (event) {
+    // Resource failures have no message/error; only surface real script errors.
+    if (!event || (!event.error && !event.message)) return;
+    reportError('网页脚本错误：' + (event.message || (event.error && event.error.message) || '未知错误'));
+  });
+  window.addEventListener('unhandledrejection', function (event) {
+    var reason = event && event.reason;
+    reportError('网页脚本错误：' + (reason && reason.message ? reason.message : reason));
+  });
+  var listener = window.wallpaperPropertyListener || {};
+  function noop() {}
+  ['applyUserProperties', 'applyGeneralProperties', 'setPaused', 'setVolume', 'setPlaybackState'].forEach(function (name) {
+    if (typeof listener[name] !== 'function') listener[name] = noop;
+  });
+  window.wallpaperPropertyListener = listener;
+  ['wallpaperRegisterAudioListener', 'wallpaperRegisterMediaListener', 'wallpaperRegisterMediaPropertiesListener',
+   'wallpaperRegisterMediaThumbnailListener', 'wallpaperRegisterMediaStatusListener'].forEach(function (name) {
+    if (typeof window[name] !== 'function') window[name] = noop;
+  });
+  function feedDefaults() {
+    try {
+      fetch('project.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (project) {
+        if (!project) return;
+        var props = (project.general && project.general.properties) || {};
+        var values = {};
+        Object.keys(props).forEach(function (key) {
+          var prop = props[key];
+          if (prop && Object.prototype.hasOwnProperty.call(prop, 'value')) values[key] = { value: prop.value };
+        });
+        try { window.wallpaperPropertyListener.applyGeneralProperties(project.general || {}); } catch (e) {}
+        try { window.wallpaperPropertyListener.applyUserProperties(values); } catch (e) {}
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', feedDefaults, { once: true });
+  else feedDefaults();
+})();
+</script>`;
+
+function injectShim(html) {
+  if (!/<head[^>]*>/i.test(html)) return WE_SHIM + html;
+  return html.replace(/<head[^>]*>/i, (head) => head + WE_SHIM);
+}
+
+const SCENE_PAGE = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin:0; width:100%; height:100%; overflow:hidden; background:#000; }
+  #host { position:fixed; inset:0; }
+  canvas { display:block; width:100% !important; height:100% !important; }
+</style>
+</head>
+<body>
+<div id="host"></div>
+<script src="./engine.js"></script>
+<script>
+(function () {
+  var post = function (type, extra) {
+    try { parent.postMessage(Object.assign({ source: 'codex-skin-lite-live', type: type }, extra || {}), '*'); } catch (e) {}
+  };
+  try {
+    if (!window.WebWallGL) throw new Error('WebWallGL 未加载');
+    var host = document.getElementById('host');
+    var inst = null;
+    var project = {};
+    Promise.resolve().then(function () {
+      return fetch('./files/project.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; });
+    }).then(function (projectData) {
+      project = projectData || {};
+      var properties = {};
+      var props = (project.general && project.general.properties) || {};
+      Object.keys(props).forEach(function (key) {
+        var prop = props[key] || {};
+        // Wallpaper Engine "组件" switches default to off: bool props only.
+        if (prop.type === 'bool') properties[key] = false;
+      });
+      inst = WebWallGL.createScene(host, {
+        fit: 'cover',
+        fps: 30,
+        volume: 0,
+        renderDpr: 1,
+        scripts: false,
+        audio: null,
+        media: null,
+        autoQuality: false,
+        quality: { particles: 'off' },
+        features: { particles: false, text: false, components: false },
+        properties: properties
+      });
+      inst.on('error', function (err) { post('error', { message: String(err && err.message ? err.message : err) }); });
+      inst.on('ready', function (info) { post('ready', { info: info }); });
+      post('loading');
+      return inst.load(WebWallGL.httpSource(new URL('./files/', location.href).href)).then(function () {
+        post('running');
+      }).catch(function (err) {
+        post('error', { message: String(err && err.message ? err.message : err) });
+      });
+    }).catch(function (err) {
+      post('error', { message: String(err && err.message ? err.message : err) });
+    });
+
+    window.addEventListener('message', function (event) {
+      var data = event.data || {};
+      if (data.source !== 'codex-skin-lite-picker' || !inst) return;
+      try {
+        if (data.type === 'pause') { inst.pause(); post('paused', { paused: true }); }
+        else if (data.type === 'resume') { inst.resume(); post('paused', { paused: false }); }
+        else if (data.type === 'state') { post('state', { paused: inst.paused === true }); }
+      } catch (err) {
+        post('error', { message: String(err && err.message ? err.message : err) });
+      }
+    });
+    window.addEventListener('pagehide', function () { try { if (inst) inst.release(); } catch (e) {} });
+  } catch (err) {
+    post('error', { message: String(err && err.message ? err.message : err) });
+  }
+})();
+</script>
+</body>
+</html>`;
+
+function decodePart(value) {
+  try { return decodeURIComponent(value); } catch { return null; }
+}
+
+/** Resolve a request path inside a project directory, refusing traversal/symlinks. */
+function safeProjectFile(baseDir, rel) {
+  let target;
+  try {
+    const root = realpathSync(baseDir);
+    target = resolve(root, rel);
+    if (target !== root && !target.startsWith(root + sep)) return null;
+    const real = realpathSync(target);
+    if (real !== root && !real.startsWith(root + sep)) return null;
+    if (!statSync(real).isFile()) return null;
+    return real;
+  } catch {
+    return null;
+  }
+}
+
+function serveBytes(res, bytes, type) {
+  res.writeHead(200, {
+    'content-type': type, 'content-length': bytes.length, 'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
+  });
+  res.end(bytes);
+}
+
+/** Serve one project file, including Range support for scene.pkg streaming. */
+function serveProjectFile(req, res, baseDir, rel, { shim = false, defaultEntry = null } = {}) {
+  let clean = (rel || '').replace(/^[\\/]+/, '');
+  if (!clean || clean.endsWith('/')) clean += defaultEntry || '';
+  if (!clean) { res.writeHead(404); res.end('not found'); return; }
+  const file = safeProjectFile(baseDir, decodePart(clean) || '');
+  if (!file) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); res.end('file not found'); return; }
+  const ext = extname(file).toLowerCase();
+  let type = MIME[ext] || 'application/octet-stream';
+  if (shim && (ext === '.html' || ext === '.htm')) {
+    try { return serveBytes(res, Buffer.from(injectShim(readFileSync(file, 'utf8'))), type); }
+    catch { res.writeHead(500); res.end('read error'); return; }
+  }
+  const size = statSync(file).size;
+  const headers = {
+    'content-type': type, 'accept-ranges': 'bytes', 'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
+  };
+  const range = req.headers.range;
+  if (range) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+    if (!match || (!match[1] && !match[2])) {
+      res.writeHead(416, { 'content-range': `bytes */${size}` });
+      res.end();
+      return;
+    }
+    let start;
+    let end;
+    if (!match[1]) {
+      const suffix = Number(match[2]);
+      start = Math.max(0, size - suffix);
+      end = size - 1;
+    } else {
+      start = Number(match[1]);
+      end = match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+    }
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= size) {
+      res.writeHead(416, { 'content-range': `bytes */${size}` });
+      res.end();
+      return;
+    }
+    res.writeHead(206, { ...headers, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 });
+    createReadStream(file, { start, end }).pipe(res);
+    return;
+  }
+  res.writeHead(200, { ...headers, 'content-length': size });
+  createReadStream(file).pipe(res);
+}
+
+/**
+ * Start the separate-origin live preview server.
+ * `items` is the scanned library; only Scene/Web projects are exposed.
+ */
+export async function startLiveServer(items) {
+  const token = randomBytes(12).toString('hex');
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const server = http.createServer((req, res) => {
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const prefix = `/live/${token}/`;
+      if (!url.pathname.startsWith(prefix)) { res.writeHead(404); res.end('not found'); return; }
+      const rest = url.pathname.slice(prefix.length);
+      const segments = rest.split('/');
+      const kind = segments[0];
+      const id = segments[1];
+      const item = byId.get(id);
+      if (!item || !['scene', 'web'].includes(item.type)) { res.writeHead(404); res.end('not found'); return; }
+      if (kind === 'scene') {
+        const tail = segments.slice(2).join('/');
+        if (!tail) {
+          res.writeHead(200, {
+            'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+            'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
+          });
+          res.end(SCENE_PAGE);
+          return;
+        }
+        if (tail === 'engine.js') {
+          if (!existsSync(ENGINE_PATH)) { res.writeHead(404); res.end('engine missing'); return; }
+          res.writeHead(200, {
+            'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store',
+            'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
+          });
+          createReadStream(ENGINE_PATH).pipe(res);
+          return;
+        }
+        if (tail.startsWith('files/')) {
+          serveProjectFile(req, res, item.dir, tail.slice('files/'.length));
+          return;
+        }
+        res.writeHead(404); res.end('not found');
+        return;
+      }
+      // Web wallpaper: serve every project file on this separate origin.
+      const tail = segments.slice(2).join('/');
+      let rel = decodePart(tail) || '';
+      if (!rel) {
+        const entry = relative(item.dir, item.file).replace(/\\/g, '/');
+        rel = entry && !entry.startsWith('..') ? entry : 'index.html';
+      }
+      serveProjectFile(req, res, item.dir, rel, { shim: true, defaultEntry: 'index.html' });
+    } catch {
+      try { res.writeHead(500); res.end('live preview error'); } catch { /* gone */ }
+    }
+  });
+  await new Promise((resolveListen, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolveListen);
+  });
+  const port = server.address().port;
+  return { server, port, token, base: `http://127.0.0.1:${port}/live/${token}` };
+}
+
+/** Locate a Chromium-family browser. */
+export function findBrowser() {
+  const candidates = [
+    process.env.CODEX_LITE_BROWSER,
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+  ].filter(Boolean);
+  return candidates.find((candidate) => existsSync(candidate)) || null;
+}
+
+async function freePort() {
+  return new Promise((resolvePort, reject) => {
+    const probe = net.createServer();
+    probe.unref();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const port = probe.address().port;
+      probe.close(() => resolvePort(port));
+    });
+  });
+}
+
+const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
+
+/**
+ * Launch a dedicated Chromium app window for the picker with local CDP enabled.
+ * The window uses a throwaway profile; the Node server can screenshot its page.
+ */
+export async function launchPickerWindow(pickerUrl, { headless = false } = {}) {
+  const browser = findBrowser();
+  if (!browser) return null;
+  const debugPort = await freePort();
+  const profileDir = join(DATA_DIR, 'picker-browser');
+  try { rmSync(profileDir, { recursive: true, force: true }); } catch { /* locked by a previous run */ }
+  mkdirSync(profileDir, { recursive: true });
+  const common = [
+    `--remote-debugging-port=${debugPort}`,
+    `--user-data-dir=${profileDir}`,
+    '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+    '--disable-background-networking', '--disable-sync', '--no-service-autorun',
+    '--disable-features=msEdgeSync,msEdgeSignin,msEdgeFirstRunExperience',
+    '--mute-audio', '--window-size=1500,980',
+  ];
+  const args = headless
+    ? ['--headless=new', '--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', ...common, pickerUrl]
+    : [`--app=${pickerUrl}`, ...common];
+  const child = spawn(browser, args, { stdio: 'ignore', windowsHide: false });
+  const originPrefix = new URL(pickerUrl).origin + '/';
+  let target = null;
+  for (let attempt = 0; attempt < 40 && !target; attempt++) {
+    await sleep(300);
+    if (child.exitCode !== null) break;
+    try {
+      const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`, { signal: AbortSignal.timeout(1200) });
+      if (!response.ok) continue;
+      const list = await response.json();
+      target = list.find((t) => t.type === 'page' && typeof t.url === 'string' && t.url.startsWith(originPrefix));
+    } catch { /* browser still starting */ }
+  }
+  if (!target) {
+    killPickerWindow({ child, profileDir });
+    throw new Error('无法启动选择器窗口（Chromium 没有响应）');
+  }
+  return { browser, child, debugPort, wsUrl: target.webSocketDebuggerUrl, profileDir };
+}
+
+/** Close the browser launched for the picker. */
+export function killPickerWindow(managed) {
+  if (!managed) return;
+  try {
+    if (process.platform === 'win32' && managed.child?.pid) {
+      spawnSync('taskkill', ['/PID', String(managed.child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    } else if (managed.child && managed.child.exitCode === null) {
+      managed.child.kill('SIGKILL');
+    }
+  } catch { /* already gone */ }
+  try {
+    setTimeout(() => { try { rmSync(managed.profileDir, { recursive: true, force: true }); } catch { /* locked */ } }, 1000).unref?.();
+  } catch { /* ignore */ }
+}
+
+/** Is the picker page still open in the managed window? */
+export async function pickerTargetAlive(debugPort, pickerUrl) {
+  try {
+    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`, { signal: AbortSignal.timeout(1200) });
+    if (!response.ok) return false;
+    const list = await response.json();
+    const originPrefix = new URL(pickerUrl).origin + '/';
+    return list.some((t) => t.type === 'page' && typeof t.url === 'string' && t.url.startsWith(originPrefix));
+  } catch {
+    return false;
+  }
+}
+
+/** Capture a region of the picker window as JPEG using CDP. */
+export async function capturePickerRegion(wsUrl, rect, outFile) {
+  const client = new CdpPage(wsUrl);
+  await client.open();
+  try {
+    const x = Math.max(0, Math.floor(Number(rect?.x) || 0));
+    const y = Math.max(0, Math.floor(Number(rect?.y) || 0));
+    const width = Math.floor(Number(rect?.width) || 0);
+    const height = Math.floor(Number(rect?.height) || 0);
+    if (!(width > 0) || !(height > 0)) throw new Error('截取区域为空');
+    const screenshot = await client.send('Page.captureScreenshot', {
+      format: 'jpeg', quality: 92,
+      clip: { x, y, width, height, scale: 1 },
+      captureBeyondViewport: false,
+    }, 10000);
+    const bytes = Buffer.from(screenshot.data, 'base64');
+    if (!bytes.length) throw new Error('没有截到画面');
+    writeFileSync(outFile, bytes);
+    return bytes.length;
+  } finally {
+    client.close();
+  }
+}
