@@ -5,8 +5,10 @@ import { randomBytes } from 'node:crypto';
 import { join, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyWallpaper } from './apply.mjs';
+import { CdpPage, listPages } from './cdp.mjs';
 import { findFfmpeg } from './paths.mjs';
 import { DATA_DIR } from './paths.mjs';
+import { loadState } from './state.mjs';
 import { durationOf, scanLibrary } from './we-library.mjs';
 import {
   startLiveServer, launchPickerWindow, killPickerWindow, capturePickerRegion, pickerTargetAlive, findBrowser,
@@ -76,6 +78,74 @@ function liveCapturePath(itemId) {
   return join(DATA_DIR, 'live', `${safeIdOf(itemId)}.jpg`);
 }
 
+const FALLBACK_CODEX_WINDOW = {
+  available: false,
+  width: 1440,
+  height: 900,
+  theme: 'light',
+  sidebarRatio: 0.19,
+  composer: { x: 0.363, y: 0.899, width: 0.478, height: 0.085 },
+};
+
+/**
+ * Read the current Codex window metrics (CSS pixels) for the picker's "how it
+ * will look in Codex" frame. Purely read-only: connect to the existing debug
+ * port, evaluate size/layout on the largest app page, and disconnect.
+ */
+async function codexWindowMetrics() {
+  let pages;
+  try {
+    pages = await listPages(Number(loadState()?.port) || 9335);
+  } catch {
+    return { ...FALLBACK_CODEX_WINDOW };
+  }
+  let best = null;
+  for (const page of pages) {
+    const client = new CdpPage(page.webSocketDebuggerUrl);
+    try {
+      await client.open();
+      const result = await client.send('Runtime.evaluate', {
+        returnByValue: true,
+        expression: `(() => {
+          const W = window.innerWidth, H = window.innerHeight;
+          const aside = document.querySelector('aside.app-shell-left-panel');
+          const ar = aside ? aside.getBoundingClientRect() : null;
+          let composer = null;
+          for (const el of document.querySelectorAll('[class*="ComposerLayoutRoot"]')) {
+            const r = el.getBoundingClientRect();
+            if (r.width > 60 && r.height > 30 && r.top >= H * 0.5) {
+              composer = { x: r.x / W, y: r.y / H, width: r.width / W, height: r.height / H };
+              break;
+            }
+          }
+          const theme = document.documentElement.getAttribute('data-theme')
+            || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+          return JSON.stringify({ width: W, height: H, theme, sidebarRatio: ar ? ar.width / W : null, composer });
+        })()`,
+      }, 3000);
+      if (result.exceptionDetails) throw new Error('window metrics evaluate failed');
+      const info = JSON.parse(result.result?.value || '{}');
+      if (!(info.width > 0) || !(info.height > 0)) continue;
+      if (!best || info.width * info.height > best.width * best.height) best = info;
+    } catch {
+      // A detached, loading or busy window must not break the preview.
+    } finally {
+      client.close();
+    }
+  }
+  if (!best) return { ...FALLBACK_CODEX_WINDOW };
+  return {
+    available: true,
+    width: best.width,
+    height: best.height,
+    theme: best.theme === 'dark' ? 'dark' : 'light',
+    sidebarRatio: Number.isFinite(best.sidebarRatio) ? Math.max(0, Math.min(0.5, best.sidebarRatio)) : 0.19,
+    composer: best.composer && best.composer.width > 0 && best.composer.height > 0
+      ? best.composer
+      : FALLBACK_CODEX_WINDOW.composer,
+  };
+}
+
 function extractFrame(file, t, out) {
   const tmp = `${out}.tmp-${process.pid}.jpg`;
   const result = spawnSync(findFfmpeg(), [
@@ -141,6 +211,9 @@ export async function startPicker(argv = []) {
         return sendJson(res, 200, { items: rows, liveBase: live.base, captureReady: Boolean(managed) });
       }
       const item = byId.get(url.searchParams.get('id'));
+      if (req.method === 'GET' && url.pathname === '/api/codex-window') {
+        return sendJson(res, 200, await codexWindowMetrics());
+      }
       if (req.method === 'GET' && url.pathname === '/api/info') {
         if (!item) return sendJson(res, 404, { error: '未找到壁纸' });
         return sendJson(res, 200, {
@@ -243,7 +316,7 @@ export async function startPicker(argv = []) {
             });
           }
         }
-        const result = await applyWallpaper(source, { at });
+        const result = await applyWallpaper(source, { at, panX: body.panX, panY: body.panY });
         const kindNote = selected.isVideo ? `（第 ${Number(at).toFixed(1)} 秒）` : sourceKind === 'capture' ? '（实时截取画面）' : '（项目预览图）';
         return sendJson(res, 200, {
           ok: true,

@@ -26,6 +26,7 @@
 - **选壁纸即换色**：每次通过选择器或 `set` 换图，都会自动重新生成玻璃色、遮罩色和原生主题；侧栏/输入卡颜色立即更新，原生强调色在下次启动 Codex 时生效。也可用 `--tint #rrggbb` 手动指定玻璃色。
 - **没有额外图标**：`install` 会把桌面的 `Codex.lnk` 改成指向一个隐藏启动脚本（图标、名称不变），点击它就直接进入带壁纸的 Codex。原快捷方式会备份。
 - **壁纸选择器**：桌面新增“Codex 换壁纸”。它会在一个独立的 Edge/Chrome 小窗口里打开，列出已下载的 Wallpaper Engine 壁纸（workshop + 本地项目），可按标题搜索。视频用滑块选帧；场景点“实时运行”后由 WebWallGL 在**选择器窗口内**临时渲染，你可以等它到达想要的状态，暂停后截取；场景自动关闭 SceneScript、粒子和布尔组件，并隐藏日期/时钟/署名等文字图层，截取由渲染器直接按**场景原生分辨率**输出（如 3840×2160，而不是选择器窗口的 1600×900）。网页类也可实时运行/交互后按预览的 2 倍像素截取当前画面（网页本身不能真正暂停，截取会定格那一瞬）。**最终写入 Codex 的始终只有一张图片，不会在 Codex 里加载或应用 Wallpaper Engine 组件，也不会启动 Wallpaper Engine 引擎**。“使用预览图”始终作为兜底。
+- **按 Codex 窗口预览并平移壁纸**：挑好视频帧、场景截取画面或预览图后，选择器会显示一个与当前 Codex 窗口同比例的预览框。直接拖动壁纸，或用水平/垂直位置滑杆微调视觉中心；位置会保存为百分比，并在 Codex 中使用同样的 `cover` + `background-position`，窗口大小变化时仍按这个位置裁切。预览里的侧栏和输入卡只是大致遮挡示意，可以关闭。
 - **更多页面、多个窗口一起换肤**：侧栏、输入卡、对话正文之外，资料空间、Dot 聊天页、插件、代码审查等页面也会透出壁纸。样式在应用 `Renderer-*` 根、`[data-theme]` 作用域及各根节点全局覆盖 surface/background CSS 变量，并把 Dot 自己的根容器 `messaging-root`、`thread-pane`（CSS 模块里写死的不透明浅色底）单独设为透明；Dot 的消息气泡仍使用壁纸色调半透明底。额外的 Codex 窗口/分离窗口同样注入样式。
 - **输入栏去干扰**：关闭输入卡里的循环加载 shimmer、键盘导航时的环形高亮动画，以及输入卡范围内的所有循环 CSS 动画，避免毛玻璃上出现像进度条一样闪烁的线。
 - **省内存**：常驻只有一个很小的 Node 代理（实测约 45–55 MB 工作集，窗口越多或注入的 2.5K CSS 图越大时略增）；没有常驻视频/场景渲染器，也没有管理器窗口。实时预览时才临时启动 Edge/Chrome 窗口并在其中加载 WebWallGL；关闭选择器后不保留。ffmpeg/ffprobe 只在换壁纸时短暂运行。
@@ -80,7 +81,8 @@ node bin/codex-skin-lite.mjs install
 - **场景类**：点“实时运行”，选择器内嵌的 WebWallGL 会加载场景（不需要启动 Wallpaper Engine）。等画面到达想要的状态后，可以点“暂停”，再点“截取当前画面”。预览会关闭 SceneScript、粒子、场景音频和所有布尔用户属性，并隐藏全部文字图层（日期、时钟、署名、水印等）。截取由 WebWallGL 直接按**场景原生分辨率**渲染单帧（如 3840×2160），不受选择器窗口或屏幕大小影响。如果场景加载失败，可点“使用预览图”兜底。
 - **网页类**：点“实时运行”会在另一个本地端口的沙箱 iframe 里运行项目本身，可点击、拖动、等待动画。网页项目不能真正“暂停”，点击“截取当前画面”会把当前状态按预览区域的 2 倍像素（例如预览为 1045×587 时输出 2090×1174）定格成图片。部分网页壁纸依赖 iCUE、Wallpaper Engine 的浏览器环境或外部 API，可能空白或卡住；如果实时运行/截取失败，请用“使用预览图”。
 - **使用预览图**：任何场景/网页项目都可以显式改用作者预览图（可能在录制时包含组件、分辨率较低）。
-- 应用后：只保存**一张图片**并重算配色——**玻璃色 / 遮罩色跟着这张壁纸重新生成**。如果 Codex 正以带壁纸模式运行，侧栏和输入卡的颜色立即更新；原生主题写入 `config.toml`，在下次启动 Codex 时生效。**最终写入的只有图片和配色，不包含任何场景组件，也不会让场景继续在 Codex 里运行。**
+- **在 Codex 窗口预览里平移**：选定视频帧、场景截取画面或预览图后，页面下方出现“在 Codex 窗口中的位置”预览框。它会读取当前 Codex 窗口的宽高和大致侧栏/输入卡位置（仅通过本机调试端口只读查询；Codex 未开启调试端口时使用默认 16:10 比例）。拖动预览框里的壁纸，或用“水平位置/垂直位置”滑杆可调整裁切；“回到居中”恢复 50%/50%，取消“显示界面遮挡”可只看纯壁纸。点“应用为 Codex 壁纸”时，位置会和图片一起保存，并立即注入正在运行的 Codex。
+- 应用后：只保存**一张图片、位置和配色**——**玻璃色 / 遮罩色跟着这张壁纸重新生成**。如果 Codex 正以带壁纸模式运行，侧栏、输入卡和壁纸位置立即更新；原生主题写入 `config.toml`，在下次启动 Codex 时生效。**最终写入的只有图片、位置和配色，不包含任何场景组件，也不会让场景继续在 Codex 里运行。**
 - **不需要启动 Wallpaper Engine**。视频帧由 ffmpeg 抽取；场景预览由内嵌的 WebWallGL 在选择器窗口中临时渲染；网页项目也只在这个窗口里运行。
 
 如果列表为空：确认 Wallpaper Engine 已下载壁纸；或用环境变量 `WALLPAPER_ENGINE_DIR` 指向 WE 安装目录（例如 `D:\steam\...\common\wallpaper_engine`）。
@@ -104,9 +106,11 @@ node bin/codex-skin-lite.mjs pick
 
 ```powershell
 node bin/codex-skin-lite.mjs set <图片|视频> [--at 5] [--mode auto|light|dark]
-                              [--glass 0.68] [--blur 16] [--scrim 0.32] [--tint #rrggbb|auto] [--port 9335]
+                              [--glass 0.68] [--blur 16] [--scrim 0.32] [--tint #rrggbb|auto]
+                              [--pan-x 50] [--pan-y 50] [--port 9335]
 
 node bin/codex-skin-lite.mjs tune [--glass 0.68] [--blur 16] [--scrim 0.32] [--tint #rrggbb|auto] [--mode light|dark]
+                                  [--pan-x 50] [--pan-y 50]
 node bin/codex-skin-lite.mjs launch [--port 9335] [--no-restart]
 node bin/codex-skin-lite.mjs apply  [--port 9335]
 node bin/codex-skin-lite.mjs pick   [--no-open] [--port 0]
@@ -122,10 +126,12 @@ node bin/codex-skin-lite.mjs uninstall [--purge]
 | `--scrim` | `0.32` | 整页遮罩强度。遮罩色是壁纸色调的暗版（深色模式）或亮版（浅色模式），不是纯黑/纯白 |
 | `--tint` | `auto` | 玻璃颜色。`auto` 跟随壁纸主色调；也可以给 `#rrggbb` 手动指定 |
 | `--mode` | `auto` | `auto` 按图片平均亮度选深/浅；也可以强制 `light` 或 `dark` |
+| `--pan-x` | `50` | 壁纸水平位置（0=最左，50=居中，100=最右），与预览框的水平滑杆一致。`set` 不指定时回到 50；`tune` 不指定时保留当前值 |
+| `--pan-y` | `50` | 壁纸垂直位置（0=最上，50=居中，100=最下），与预览框的垂直滑杆一致 |
 | `--at` | `3` | 视频截帧时间（秒） |
 | `--port` | `9335` | 本机 CDP 调试端口 |
 
-想更清楚：`--scrim 0.45` 或 `--glass 0.78`；想更通透：`--glass 0.45 --scrim 0.25`；想换玻璃颜色：`tune --tint "#3b6ea5"`；想回到自动取色：`tune --tint auto`。
+想更清楚：`--scrim 0.45` 或 `--glass 0.78`；想更通透：`--glass 0.45 --scrim 0.25`；想换玻璃颜色：`tune --tint "#3b6ea5"`；想回到自动取色：`tune --tint auto`。想只挪壁纸位置：`tune --pan-x 35 --pan-y 60`。
 
 `tune` 只改参数，不重新截帧；会立即刷新正在运行的 Codex 样式，代理会在 2 秒内重读状态。
 
@@ -135,7 +141,7 @@ node bin/codex-skin-lite.mjs uninstall [--purge]
 2. **取色**：ffmpeg 把图片缩到 64×64 的原始 RGB，计算平均色/亮度/高饱和主色；据此决定深/浅模式，生成 Codex 原生的 `appearanceLightChromeTheme` / `appearanceDarkChromeTheme`，并派生出 `glassTint`（彩色玻璃）与 `scrimTint`（带色调的压暗）。
 3. **写原生主题**：只改 `~/.codex/config.toml` 的 `[desktop]` 段中 `appearanceTheme`、`appearanceLightChromeTheme`、`appearanceDarkChromeTheme` 三个键，其他配置原样保留；第一次修改前备份为 `config.toml.codex-lite-backup`。
 4. **注入背景**：启动器用官方 `ChatGPT.exe` 加上 `--remote-debugging-address=127.0.0.1 --remote-debugging-port=9335 --user-data-dir=<官方 profile>` 启动；代理通过本机 CDP 向所有 Codex 应用窗口（主窗口、分离聊天窗口、其他应用视图）插入一小段 CSS：
-   - 固定背景图（`body::before`）；
+   - 固定背景图（`body::before`，`background-size: cover` + 保存的 `panX/panY` 百分比作为 `background-position`）；
    - 带壁纸色调的压暗遮罩（`body::after`）；
    - 去掉 Codex 自带的顶部/底部渐隐和 `backing-*` 白底伪元素，避免出现黑条；
    - 侧栏和输入卡用 `::before` 载体做 DSH 风格玻璃（`blur(16px) saturate(1.8) brightness(1.04) contrast(1.01)`、彩色 tint、可读性底色、轻微高光与 1px 边缘），避免面板自身变成 `position:fixed` 后代的包含块；
@@ -205,7 +211,10 @@ lite 现在默认使用 DSH 风格玻璃：`blur(16px) saturate(1.8) brightness(
 提高 `--scrim`（例如 `0.45`）或 `--glass`（例如 `0.78`）；也可以 `tune --tint "#2a2a2a"` 把玻璃调暗。玻璃颜色默认跟随壁纸主色调。
 
 **场景/网页壁纸怎么用？**
-在选择器里选中项目，点“实时运行”，等画面出来后选择想要的状态。场景可以点“暂停”再“截取当前画面”，会按场景原生分辨率输出并自动隐藏日期/时钟/文字层；网页不能真正暂停，截取会按预览的 2 倍像素定格当前画面。应用后写入 Codex 的只是那张图片，Codex 里不会运行动态场景或网页。如果实时运行失败、太慢或结果不对，点“使用预览图”。
+在选择器里选中项目，点“实时运行”，等画面出来后选择想要的状态。场景可以点“暂停”再“截取当前画面”，会按场景原生分辨率输出并自动隐藏日期/时钟/文字层；网页不能真正暂停，截取会按预览的 2 倍像素定格当前画面。应用后写入 Codex 的只是那张图片，Codex 里不会运行动态场景或网页。如果实时运行失败、太慢或结果不对，点“使用预览图”。截取/选帧完成后，可在“在 Codex 窗口中的位置”预览框里拖动壁纸或调滑杆，再点应用。
+
+**壁纸位置不合适，想挪一挪？**
+在“Codex 换壁纸”里选中项目，等视频帧、场景截取或预览图显示后，拖动“在 Codex 窗口中的位置”预览框里的壁纸，或用“水平位置/垂直位置”滑杆；点“应用为 Codex 壁纸”即可保存并立即生效。已经应用的壁纸也可以用 `tune --pan-x 35 --pan-y 60` 只挪位置（`50` 表示居中，`0` 是左/上，`100` 是右/下）。位置按窗口尺寸百分比保存，调整 Codex 窗口大小后仍按同一锚点裁切。
 
 **CORSAIR Collection / Corsair-O-Tron 等网页项目为什么会空白？**
 这类自带网页壁纸依赖 iCUE 或 Wallpaper Engine 提供的浏览器 API，离开这些环境就可能报错或卡住。选择器会检测到脚本错误或截取超时并提示失败，此时请使用项目预览图，或换一个不依赖硬件驱动的网页壁纸。

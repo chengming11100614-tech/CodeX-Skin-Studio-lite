@@ -55,6 +55,59 @@
   .btn:disabled { opacity:.4; cursor:default; }
   .live-status { color:var(--muted); font-size:12px; }
   .live-status.error { color:var(--danger); }
+  .placebox { margin-top:12px; padding:12px 14px 14px; border:1px solid var(--line); border-radius:10px; background:#16181b; }
+  .placehead { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:9px; }
+  .placehead .ptitle { color:#d8dadd; font-size:12px; font-weight:600; }
+  .placehead .hint { margin:0; flex:1 1 220px; }
+  .mini-btn { padding:3px 8px; border:1px solid var(--line); background:#202327; border-radius:6px; color:#c8ccd1; cursor:pointer; font-size:11px; }
+  .mini-btn:hover:not(:disabled) { background:#292d33; }
+  .mini-btn:disabled { opacity:.45; cursor:default; }
+  .check { display:inline-flex; align-items:center; gap:5px; font-size:11px; color:var(--muted); cursor:pointer; user-select:none; }
+  .check input { accent-color:var(--accent); }
+  .placewrap { display:flex; justify-content:center; }
+  .codex-view {
+    position:relative; flex:none; background-color:#0b0c0e; background-size:cover; background-repeat:no-repeat; background-position:50% 50%;
+    border:1px solid #3b4148; border-radius:10px; overflow:hidden; cursor:grab; touch-action:none; user-select:none;
+    box-shadow:0 10px 28px rgba(0,0,0,.30);
+    --mock-glass:rgba(247,244,238,.58); --mock-edge:rgba(0,0,0,.10); --mock-ink:rgba(23,25,28,.20);
+  }
+  .codex-view[data-theme="dark"] { --mock-glass:rgba(17,19,22,.62); --mock-edge:rgba(255,255,255,.13); --mock-ink:rgba(255,255,255,.20); }
+  .codex-view.dragging { cursor:grabbing; }
+  .codex-mock { position:absolute; inset:0; pointer-events:none; }
+  .placebox.hide-mock .codex-mock { display:none; }
+  .mock-side {
+    position:absolute; left:0; top:0; bottom:0; width:19%; display:flex; flex-direction:column; gap:3%;
+    padding:8% 7% 6% 8%; border-right:1px solid var(--mock-edge); background:var(--mock-glass);
+    -webkit-backdrop-filter:blur(8px) saturate(1.35); backdrop-filter:blur(8px) saturate(1.35);
+  }
+  .mock-side.hidden { display:none; }
+  .mock-brand { display:block; width:44%; height:2.9%; min-height:4px; margin-bottom:2%; border-radius:99px; background:var(--mock-ink); opacity:.95; }
+  .mock-row { display:block; height:2.2%; min-height:3px; border-radius:99px; background:var(--mock-ink); opacity:.52; }
+  .mock-side .mock-row:nth-child(2) { width:76%; }
+  .mock-side .mock-row:nth-child(3) { width:58%; }
+  .mock-side .mock-row:nth-child(4) { width:68%; }
+  .mock-side .mock-row:nth-child(6) { width:70%; }
+  .mock-side .mock-row:nth-child(7) { width:49%; }
+  .mock-side .mock-row:nth-child(8) { width:62%; }
+  .mock-side .mock-row:nth-child(9) { width:41%; }
+  .mock-gap { flex:1; }
+  .mock-avatar { display:block; width:9%; min-width:7px; aspect-ratio:1; border-radius:50%; background:var(--mock-ink); opacity:.55; }
+  .mock-composer {
+    position:absolute; background:var(--mock-glass); border:1px solid var(--mock-edge); border-radius:11px;
+    -webkit-backdrop-filter:blur(8px) saturate(1.35); backdrop-filter:blur(8px) saturate(1.35);
+    box-shadow:0 5px 18px rgba(0,0,0,.10);
+  }
+  .mock-composer.hidden { display:none; }
+  .mock-composer::before { content:""; position:absolute; left:5%; top:33%; width:40%; height:18%; border-radius:99px; background:var(--mock-ink); opacity:.55; }
+  .mock-composer::after { content:""; position:absolute; right:5%; top:22%; width:7%; aspect-ratio:1; border-radius:50%; background:var(--mock-ink); opacity:.5; }
+  .panrows { margin-top:10px; display:flex; flex-direction:column; gap:6px; }
+  .panrow { display:flex; align-items:center; gap:9px; }
+  .panrow .plabel { width:72px; flex:none; color:var(--muted); font-size:12px; }
+  .panrow input[type=range] { flex:1; min-width:0; accent-color:var(--accent); }
+  .panrow .pval { width:52px; flex:none; text-align:right; color:#c8ccd1; font-size:11px; font-variant-numeric:tabular-nums; }
+  .panfoot { display:flex; align-items:center; flex-wrap:wrap; gap:9px; margin-top:2px; }
+  .panfoot .hint { margin:0; flex:1 1 260px; }
+  .panfoot .btn { padding:4px 10px; font-size:11px; }
   .note { margin-top:12px; padding:9px 12px; border-radius:8px; background:#1b1e22; color:var(--muted); font-size:12px; }
   .actions { margin-top:14px; }
   #apply { padding:9px 18px; border:0; border-radius:8px; background:var(--accent); color:#1a120b; font-weight:650; cursor:pointer; }
@@ -107,6 +160,49 @@
         <div class="hint" id="live-hint"></div>
       </div>
       <div id="note" class="note hidden"></div>
+      <div id="placebox" class="placebox hidden">
+        <div class="placehead">
+          <span class="ptitle">在 Codex 窗口中的位置</span>
+          <span id="codex-meta" class="hint"></span>
+          <button id="refresh-window" class="mini-btn" type="button">刷新窗口尺寸</button>
+          <label class="check"><input id="toggle-mock" type="checkbox" checked> 显示界面遮挡</label>
+        </div>
+        <div class="placewrap">
+          <div id="codex-view" class="codex-view" role="img" aria-label="Codex 窗口预览，拖动可平移壁纸">
+            <div class="codex-mock" aria-hidden="true">
+              <div id="mock-side" class="mock-side">
+                <span class="mock-brand"></span>
+                <span class="mock-row"></span>
+                <span class="mock-row"></span>
+                <span class="mock-row"></span>
+                <span class="mock-gap"></span>
+                <span class="mock-row"></span>
+                <span class="mock-row"></span>
+                <span class="mock-row"></span>
+                <span class="mock-row"></span>
+                <span class="mock-avatar"></span>
+              </div>
+              <div id="mock-composer" class="mock-composer"></div>
+            </div>
+          </div>
+        </div>
+        <div class="panrows">
+          <div class="panrow">
+            <span class="plabel">水平位置</span>
+            <input id="pan-x" type="range" min="0" max="100" step="0.1" value="50" aria-label="壁纸水平位置">
+            <span id="pan-x-val" class="pval">50%</span>
+          </div>
+          <div class="panrow">
+            <span class="plabel">垂直位置</span>
+            <input id="pan-y" type="range" min="0" max="100" step="0.1" value="50" aria-label="壁纸垂直位置">
+            <span id="pan-y-val" class="pval">50%</span>
+          </div>
+          <div class="panfoot">
+            <button id="pan-reset" class="btn" type="button">回到居中</button>
+            <span class="hint">拖动预览框里的壁纸即可平移；滑杆可以微调。这里预览的是壁纸裁切和大致界面遮挡。</span>
+          </div>
+        </div>
+      </div>
       <div class="row actions">
         <button id="apply">应用为 Codex 壁纸</button>
         <span id="status"></span>
@@ -125,16 +221,131 @@ const api = (path, extra = '') => `/${path}?token=${encodeURIComponent(token)}${
 const previewImg = $('#preview');
 const liveframe = $('#liveframe');
 const stageEl = $('.stage');
+const placeBox = $('#placebox');
+const codexView = $('#codex-view');
+const mockSide = $('#mock-side');
+const mockComposer = $('#mock-composer');
+const panXInput = $('#pan-x');
+const panYInput = $('#pan-y');
+const panXVal = $('#pan-x-val');
+const panYVal = $('#pan-y-val');
+
+const DEFAULT_CODEX_WINDOW = {
+  available: false, width: 1440, height: 900, theme: 'light', sidebarRatio: 0.19,
+  composer: { x: 0.363, y: 0.899, width: 0.478, height: 0.085 },
+};
 
 let items = [], selected = null, duration = 0, timer = null;
 let previewSeq = 0, frameSeq = 0, liveSeq = 0, liveBase = '';
 let captured = false, allowPreview = false, liveActive = false, liveReady = false, livePaused = false, applying = false, liveFailed = false;
 let liveInfo = null, capturing = false, captureSeq = 0, pendingSceneCapture = null;
+let stillReady = false, panX = 50, panY = 50, panDrag = null;
+let codexWindow = { ...DEFAULT_CODEX_WINDOW };
+let codexWindowLoaded = false, codexWindowLoading = false;
 
 const TYPE_LABEL = { video: '视频', scene: '场景', web: '网页', application: '应用', other: '其他' };
 
 function typeLabel(type) { return TYPE_LABEL[type] || type || '壁纸'; }
 function isLiveType(it) { return Boolean(it && (it.type === 'scene' || it.type === 'web')); }
+function clampUnit(value, fallback = 0) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : fallback;
+}
+function clampPan(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(Math.max(0, Math.min(100, n)) * 10) / 10 : 50;
+}
+function formatPan(value) {
+  return String(Math.round(value * 10) / 10);
+}
+
+function setPan(x, y) {
+  panX = clampPan(x);
+  panY = clampPan(y);
+  panXInput.value = String(panX);
+  panYInput.value = String(panY);
+  panXVal.textContent = formatPan(panX) + '%';
+  panYVal.textContent = formatPan(panY) + '%';
+  codexView.style.backgroundPosition = `${panX}% ${panY}%`;
+}
+
+function applyCodexWindow() {
+  const rawRatio = Number(codexWindow.width) / Number(codexWindow.height);
+  const ratio = Number.isFinite(rawRatio) && rawRatio > 0.35 && rawRatio < 4 ? rawRatio : 1.515;
+  const detailWidth = $('#detail')?.clientWidth || 1000;
+  const maxW = Math.min(560, Math.max(250, detailWidth - 86));
+  const maxH = 380;
+  const w = Math.max(180, Math.min(maxW, maxH * ratio));
+  const h = w / ratio;
+  codexView.style.width = `${Math.round(w)}px`;
+  codexView.style.height = `${Math.round(h)}px`;
+  codexView.dataset.theme = codexWindow.theme === 'dark' ? 'dark' : 'light';
+  const sideRatio = codexWindow.sidebarRatio === null || codexWindow.sidebarRatio === undefined
+    ? DEFAULT_CODEX_WINDOW.sidebarRatio
+    : clampUnit(codexWindow.sidebarRatio, DEFAULT_CODEX_WINDOW.sidebarRatio);
+  mockSide.style.width = `${(sideRatio * 100).toFixed(2)}%`;
+  mockSide.classList.toggle('hidden', sideRatio <= 0.015);
+  const comp = codexWindow.composer || DEFAULT_CODEX_WINDOW.composer;
+  const cx = clampUnit(comp.x, DEFAULT_CODEX_WINDOW.composer.x);
+  const cy = clampUnit(comp.y, DEFAULT_CODEX_WINDOW.composer.y);
+  const cw = clampUnit(comp.width, DEFAULT_CODEX_WINDOW.composer.width);
+  const ch = clampUnit(comp.height, DEFAULT_CODEX_WINDOW.composer.height);
+  mockComposer.style.left = `${(cx * 100).toFixed(2)}%`;
+  mockComposer.style.top = `${(cy * 100).toFixed(2)}%`;
+  mockComposer.style.width = `${(cw * 100).toFixed(2)}%`;
+  mockComposer.style.height = `${(ch * 100).toFixed(2)}%`;
+  mockComposer.classList.toggle('hidden', cw <= 0.01 || ch <= 0.005);
+  if (!codexWindowLoaded && codexWindowLoading) {
+    $('#codex-meta').textContent = '正在读取 Codex 窗口尺寸…';
+  } else if (codexWindow.available) {
+    $('#codex-meta').textContent = `近似预览 · Codex 窗口 ${Math.round(codexWindow.width)}×${Math.round(codexWindow.height)} · ${codexWindow.theme === 'dark' ? '深色' : '浅色'} · 拖动画面平移`;
+  } else {
+    $('#codex-meta').textContent = '未连接带调试端口的 Codex，使用默认 16:10 预览 · 拖动画面平移';
+  }
+}
+
+async function refreshCodexWindow() {
+  if (codexWindowLoading) return;
+  codexWindowLoading = true;
+  $('#refresh-window').disabled = true;
+  applyCodexWindow();
+  try {
+    const res = await fetch(api('api/codex-window'));
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !(Number(data.width) > 0) || !(Number(data.height) > 0)) throw new Error(data.error || `HTTP ${res.status}`);
+    codexWindow = {
+      available: Boolean(data.available),
+      width: Number(data.width),
+      height: Number(data.height),
+      theme: data.theme === 'dark' ? 'dark' : 'light',
+      sidebarRatio: typeof data.sidebarRatio === 'number' ? data.sidebarRatio : DEFAULT_CODEX_WINDOW.sidebarRatio,
+      composer: data.composer && Number(data.composer.width) > 0 && Number(data.composer.height) > 0
+        ? data.composer : DEFAULT_CODEX_WINDOW.composer,
+    };
+  } catch (e) {
+    codexWindow = { ...DEFAULT_CODEX_WINDOW };
+  } finally {
+    codexWindowLoading = false;
+    codexWindowLoaded = true;
+    $('#refresh-window').disabled = false;
+    applyCodexWindow();
+    updatePlaceUi();
+  }
+}
+
+function updatePlaceUi() {
+  const available = Boolean(selected && stillReady && !liveActive && previewImg.src);
+  placeBox.classList.toggle('hidden', !available);
+  if (!available) return;
+  const src = previewImg.currentSrc || previewImg.src;
+  if (codexView.dataset.src !== src) {
+    codexView.dataset.src = src;
+    codexView.style.backgroundImage = `url("${src}")`;
+  }
+  applyCodexWindow();
+  setPan(panX, panY);
+  if (!codexWindowLoaded) refreshCodexWindow();
+}
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -258,11 +469,13 @@ function stopLiveFrame() {
   liveFailed = false;
   liveInfo = null;
   capturing = false;
+  stillReady = false;
   resetStageAspect();
   try { liveframe.onload = null; liveframe.src = 'about:blank'; } catch (e) {}
   liveframe.classList.add('hidden');
   previewImg.classList.remove('hidden');
   $('#spinner').classList.add('hidden');
+  updatePlaceUi();
   syncLiveUi();
 }
 
@@ -270,11 +483,21 @@ function showStatic() {
   stopLiveFrame();
   if (!selected || selected.isVideo) return;
   const seq = ++previewSeq;
+  stillReady = false;
+  updatePlaceUi();
   $('#spinner').classList.remove('hidden');
-  previewImg.onload = () => { if (seq === previewSeq) $('#spinner').classList.add('hidden'); };
+  previewImg.onload = () => {
+    if (seq === previewSeq) {
+      $('#spinner').classList.add('hidden');
+      stillReady = true;
+      updatePlaceUi();
+    }
+  };
   previewImg.onerror = () => {
     if (seq === previewSeq) {
       $('#spinner').classList.add('hidden');
+      stillReady = false;
+      updatePlaceUi();
       $('#status').textContent = '预览图加载失败';
     }
   };
@@ -289,6 +512,10 @@ function select(it) {
   captured = false;
   allowPreview = false;
   applying = false;
+  stillReady = false;
+  codexWindowLoaded = false;
+  setPan(50, 50);
+  updatePlaceUi();
   previewSeq++;
   frameSeq++;
   try { localStorage.setItem('codex-lite-last', it.id); } catch (e) {}
@@ -351,8 +578,21 @@ function loadFrame(t) {
   t = Math.max(0, Math.min(Number(t) || 0, duration ? Math.max(0, duration - 0.05) : t));
   const seq = ++frameSeq;
   $('#spinner').classList.remove('hidden');
-  previewImg.onload = () => { if (seq === frameSeq) $('#spinner').classList.add('hidden'); };
-  previewImg.onerror = () => { if (seq === frameSeq) { $('#spinner').classList.add('hidden'); $('#status').textContent = '预览帧提取失败'; } };
+  previewImg.onload = () => {
+    if (seq === frameSeq) {
+      $('#spinner').classList.add('hidden');
+      stillReady = true;
+      updatePlaceUi();
+    }
+  };
+  previewImg.onerror = () => {
+    if (seq === frameSeq) {
+      $('#spinner').classList.add('hidden');
+      stillReady = false;
+      updatePlaceUi();
+      $('#status').textContent = '预览帧提取失败';
+    }
+  };
   previewImg.src = api('api/frame', `&id=${selected.id}&t=${t.toFixed(2)}&v=${Date.now()}`);
 }
 
@@ -551,6 +791,55 @@ $('#slider').addEventListener('input', (e) => onTimeInput(e.target.value));
 $('#sec').addEventListener('input', (e) => { const t = Number(e.target.value); if (Number.isFinite(t)) { $('#slider').value = String(t); onTimeInput(t); } });
 $('#search').addEventListener('input', (e) => renderList(e.target.value));
 
+panXInput.addEventListener('input', () => setPan(panXInput.value, panY));
+panYInput.addEventListener('input', () => setPan(panX, panYInput.value));
+$('#pan-reset').addEventListener('click', () => setPan(50, 50));
+$('#toggle-mock').addEventListener('change', (e) => placeBox.classList.toggle('hide-mock', !e.target.checked));
+$('#refresh-window').addEventListener('click', () => refreshCodexWindow());
+
+codexView.addEventListener('pointerdown', (e) => {
+  if (!selected || !stillReady || liveActive || e.button !== 0) return;
+  const rect = codexView.getBoundingClientRect();
+  const nw = previewImg.naturalWidth || 0;
+  const nh = previewImg.naturalHeight || 0;
+  if (!(nw > 0 && nh > 0 && rect.width > 0 && rect.height > 0)) return;
+  const scale = Math.max(rect.width / nw, rect.height / nh);
+  panDrag = {
+    pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, panX, panY,
+    overflowX: Math.max(0, nw * scale - rect.width),
+    overflowY: Math.max(0, nh * scale - rect.height),
+  };
+  try { codexView.setPointerCapture(e.pointerId); } catch (err) {}
+  codexView.classList.add('dragging');
+  e.preventDefault();
+});
+
+codexView.addEventListener('pointermove', (e) => {
+  if (!panDrag || e.pointerId !== panDrag.pointerId) return;
+  const dx = e.clientX - panDrag.startX;
+  const dy = e.clientY - panDrag.startY;
+  const nextX = panDrag.overflowX > 0.5 ? panDrag.panX - (dx / panDrag.overflowX) * 100 : panDrag.panX;
+  const nextY = panDrag.overflowY > 0.5 ? panDrag.panY - (dy / panDrag.overflowY) * 100 : panDrag.panY;
+  setPan(nextX, nextY);
+  e.preventDefault();
+});
+
+const endPanDrag = (e) => {
+  if (!panDrag || (e && e.pointerId !== panDrag.pointerId)) return;
+  const pointerId = panDrag.pointerId;
+  panDrag = null;
+  codexView.classList.remove('dragging');
+  try { codexView.releasePointerCapture(pointerId); } catch (err) {}
+};
+codexView.addEventListener('pointerup', endPanDrag);
+codexView.addEventListener('pointercancel', endPanDrag);
+codexView.addEventListener('lostpointercapture', () => { panDrag = null; codexView.classList.remove('dragging'); });
+
+window.addEventListener('focus', () => {
+  if (!placeBox.classList.contains('hidden')) refreshCodexWindow();
+});
+window.addEventListener('resize', () => applyCodexWindow());
+
 $('#apply').addEventListener('click', async () => {
   if (!selected) return;
   const at = selected.isVideo ? Number($('#sec').value) : undefined;
@@ -561,7 +850,7 @@ $('#apply').addEventListener('click', async () => {
   try {
     const res = await fetch(api('api/apply'), {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id: selected.id, at, allowPreview }),
+      body: JSON.stringify({ id: selected.id, at, allowPreview, panX, panY }),
     });
     const body = await res.json();
     if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);

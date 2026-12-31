@@ -12,8 +12,16 @@ export const DEFAULTS = {
   glass: 0.68,
   blur: 16,
   scrim: 0.32,
+  panX: 50,
+  panY: 50,
   port: 9335,
 };
+
+/** Clamp a wallpaper background-position percentage to 0..100. */
+export function clampPercent(value, fallback = 50) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : fallback;
+}
 
 export function ensureDataDir() {
   if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true });

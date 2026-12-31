@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { dataPath, rgba } from './state.mjs';
+import { clampPercent, dataPath, rgba } from './state.mjs';
 
 /**
  * Build the stylesheet injected into the Codex renderer.
@@ -20,6 +20,8 @@ export function buildCss(state) {
   const panelAlpha = Math.max(0, Math.min(1, Number(state.glass ?? 0.68)));
   const blur = Math.max(0, Number(state.blur ?? 16));
   const scrim = Math.max(0, Math.min(1, Number(state.scrim ?? 0.32)));
+  const panX = clampPercent(state.panX, 50);
+  const panY = clampPercent(state.panY, 50);
   const ink = palette.ink;
   const isDark = palette.mode === 'dark';
   const scrimColour = palette.scrimTint || (isDark ? '#120c08' : '#fff7ee');
@@ -38,7 +40,10 @@ export function buildCss(state) {
 html, body { background: transparent !important; }
 body::before {
   content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none;
-  background: url("data:image/jpeg;base64,${image}") center / cover no-repeat;
+  background-image: url("data:image/jpeg;base64,${image}");
+  background-size: cover;
+  background-repeat: no-repeat;
+  background-position: ${panX.toFixed(2)}% ${panY.toFixed(2)}%;
 }
 body::after {
   content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;

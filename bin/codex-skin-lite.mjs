@@ -33,6 +33,13 @@ function tintValue(value) {
   return String(value).toLowerCase();
 }
 
+function panPercent(value) {
+  if (value === undefined) return undefined;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0 || n > 100) throw new Error('--pan-x / --pan-y 需要 0 到 100 的数字。');
+  return n;
+}
+
 async function main() {
   const { positional, options } = parse(process.argv.slice(2));
   const command = positional[0] || 'help';
@@ -41,9 +48,11 @@ async function main() {
     console.log(`CodeX-Skin-Studio-lite
 
   codex-skin-lite set <图片或视频> [--at 5] [--mode auto|light|dark]
-                         [--glass 0.68] [--blur 16] [--scrim 0.32] [--tint #rrggbb|auto] [--port 9335]
+                         [--glass 0.68] [--blur 16] [--scrim 0.32] [--tint #rrggbb|auto]
+                         [--pan-x 50] [--pan-y 50] [--port 9335]
   codex-skin-lite launch [--port 9335] [--no-restart]
   codex-skin-lite tune   [--glass 0.68] [--blur 16] [--scrim 0.32] [--tint #rrggbb|auto] [--mode light|dark]
+                         [--pan-x 50] [--pan-y 50]
   codex-skin-lite apply  [--port 9335]
   codex-skin-lite pick   [--no-open] [--port 0]
   codex-skin-lite status
@@ -63,6 +72,8 @@ async function main() {
       blur: options.blur,
       scrim: options.scrim,
       tint: tintValue(options.tint),
+      panX: panPercent(options['pan-x']),
+      panY: panPercent(options['pan-y']),
       port: options.port,
     });
     console.log(JSON.stringify({
@@ -71,6 +82,7 @@ async function main() {
       mode: result.palette.mode,
       palette: { accent: result.palette.accent, surface: result.palette.surface, ink: result.palette.ink },
       glass: result.state.glass, blur: result.state.blur, scrim: result.state.scrim,
+      panX: result.state.panX, panY: result.state.panY,
       nativeTheme: result.native.configPath,
       injected: result.injected ? `已注入《${result.title}》` : '未运行带调试端口的 Codex',
       hint: '原生配色需要重启 Codex 后生效；重启后运行 launch（或点桌面 Codex 图标）。',
@@ -84,6 +96,10 @@ async function main() {
     if (options.glass !== undefined) state.glass = Number(options.glass);
     if (options.blur !== undefined) state.blur = Number(options.blur);
     if (options.scrim !== undefined) state.scrim = Number(options.scrim);
+    if (options['pan-x'] !== undefined) state.panX = panPercent(options['pan-x']);
+    if (options['pan-y'] !== undefined) state.panY = panPercent(options['pan-y']);
+    if (state.panX === undefined) state.panX = 50;
+    if (state.panY === undefined) state.panY = 50;
     if (options.mode !== undefined) {
       if (!['light', 'dark'].includes(options.mode)) throw new Error('--mode 只能是 light 或 dark。');
       state.mode = options.mode;
@@ -98,7 +114,7 @@ async function main() {
     if (await portOpen(state.port)) {
       injected = (await applyCss(state.port, buildCss(state))).applied;
     }
-    console.log(JSON.stringify({ glass: state.glass, blur: state.blur, scrim: state.scrim, mode: state.mode, tint: state.tint || state.palette?.glassTint || null, injected }, null, 2));
+    console.log(JSON.stringify({ glass: state.glass, blur: state.blur, scrim: state.scrim, panX: state.panX, panY: state.panY, mode: state.mode, tint: state.tint || state.palette?.glassTint || null, injected }, null, 2));
     return;
   }
 
