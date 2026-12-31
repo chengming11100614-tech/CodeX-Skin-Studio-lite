@@ -29,7 +29,7 @@ This is an extremely small derivative of [Codex Skin Studio](https://github.com/
 - **Other views and extra windows**: Space, Dots, plugins, code review and other views inside the same app shell also receive a translucent, wallpaper-tinted surface via overridden Codex surface tokens; detached Codex windows receive the same injected CSS.
 - **Calmer input bar**: looping CSS animations inside the composer, Codex loading shimmers and the keyboard-navigation ring animation are disabled, so no progress-bar-like strip flashes on the glass input.
 - A tiny background agent keeps the CSS injected across all open Codex app windows while the skinned Codex is running and exits when the port closes.
-- **Memory**: the resident footprint is one Node agent, about **45–50 MB** working set on Windows; there is no resident video player, scene renderer, manager window or tray app. The picker starts a temporary Edge/Chrome window and loads WebWallGL only while you are choosing a wallpaper.
+- **Memory**: the resident footprint is one Node agent, about **45–55 MB** working set on Windows (a little more with additional Codex windows); there is no resident video player, scene renderer, manager window or tray app. The picker starts a temporary Edge/Chrome window and loads WebWallGL only while you are choosing a wallpaper.
 
 ## Requirements
 
@@ -78,7 +78,7 @@ The picker reads local project files, binds its Node server to a random `127.0.0
 
 ### Memory
 
-The only resident piece is the Agent process (about 45–50 MB working set in testing; started with `--max-old-space-size=64`). It exits within 120 seconds after the Codex debugging port closes. While you are choosing a wallpaper, the picker runs a Node server and a temporary Chrome/Edge window; WebWallGL is loaded only in that window and nothing scene-related remains after it closes. Browser-window memory is not part of the resident agent figure. Codex's own memory is not included.
+The only resident piece is the Agent process (about 45–55 MB working set in testing, rising slightly with extra Codex windows; started with `--max-old-space-size=64`). It exits within 120 seconds after the Codex debugging port closes. While you are choosing a wallpaper, the picker runs a Node server and a temporary Chrome/Edge window; WebWallGL is loaded only in that window and nothing scene-related remains after it closes. Browser-window memory is not part of the resident agent figure. Codex's own memory is not included.
 
 ## Commands
 

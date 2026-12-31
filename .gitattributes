@@ -1,2 +1,2 @@
 # Vendored third-party files are kept byte-for-byte as published.
-vendor/webwallgl/* -text
+vendor/webwallgl/* -text -diff
