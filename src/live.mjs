@@ -139,6 +139,8 @@ const SCENE_PAGE = `<!doctype html>
   }
   try {
     if (!window.WebWallGL) throw new Error('WebWallGL 未加载');
+    var runSceneScripts = false;
+    try { runSceneScripts = new URLSearchParams(location.search).get('scripts') === '1'; } catch (e) {}
     var host = document.getElementById('host');
     var inst = null;
     var editor = null;
@@ -221,7 +223,7 @@ const SCENE_PAGE = `<!doctype html>
         fps: 30,
         volume: 0,
         renderDpr: 1,
-        scripts: false,
+        scripts: runSceneScripts,
         audio: null,
         media: null,
         autoQuality: false,
@@ -264,6 +266,27 @@ const SCENE_PAGE = `<!doctype html>
         else if (data.type === 'resume') { inst.resume(); post('paused', { paused: false }); }
         else if (data.type === 'state') { post('state', { paused: inst.paused === true }); }
         else if (data.type === 'capture') { doCapture(data.requestId); }
+        else if (data.type === 'set-properties' && data.properties && typeof data.properties === 'object') {
+          var requestId = data.requestId || 0;
+          var wasPaused = inst.paused === true;
+          // Apply while running briefly even if the user paused the scene;
+          // property switches (time of day etc.) still need a frame to draw.
+          if (wasPaused) { try { inst.resume(); } catch (e) {} }
+          try {
+            Object.keys(data.properties).forEach(function (key) { properties[key] = data.properties[key]; });
+            inst.setProperties(properties);
+            sleep(wasPaused ? 180 : 140).then(function () {
+              if (wasPaused) { try { inst.pause(); } catch (e) {} }
+              post('properties', { requestId: requestId, paused: inst.paused === true });
+            }).catch(function (err) {
+              if (wasPaused) { try { inst.pause(); } catch (e) {} }
+              post('properties-error', { requestId: requestId, message: String(err && err.message ? err.message : err) });
+            });
+          } catch (err) {
+            if (wasPaused) { try { inst.pause(); } catch (e) {} }
+            post('properties-error', { requestId: requestId, message: String(err && err.message ? err.message : err) });
+          }
+        }
       } catch (err) {
         post('error', { message: String(err && err.message ? err.message : err) });
       }

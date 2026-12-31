@@ -54,6 +54,41 @@ export function workshopRoots() {
   return [...roots];
 }
 
+function plainText(value) {
+  return String(value ?? '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Scene user options are combo properties (time of day, weather, style …).
+ * Read their labels/current values so the picker can offer the same choices
+ * before rendering and capturing a still. Booleans remain off by policy and
+ * are deliberately not exposed here.
+ */
+function readSceneOptions(meta) {
+  const props = meta?.general?.properties || meta?.properties;
+  if (!props || typeof props !== 'object') return [];
+  return Object.entries(props)
+    .filter(([, prop]) => prop && prop.type === 'combo' && Array.isArray(prop.options) && prop.options.length > 0)
+    .sort((a, b) => (Number(a[1].order) || 0) - (Number(b[1].order) || 0))
+    .map(([key, prop]) => ({
+      key,
+      label: plainText(prop.text).slice(0, 120) || key,
+      value: prop.value,
+      options: prop.options.map((option) => ({
+        label: plainText(option?.label ?? option?.value ?? '').slice(0, 80) || String(option?.value ?? ''),
+        value: option?.value ?? option?.label ?? '',
+      })).filter((option) => option.label),
+    }))
+    .filter((option) => option.options.length > 0);
+}
+
 /** Load one wallpaper project's metadata from its project.json. */
 function readProject(dir, source) {
   const projectFile = join(dir, 'project.json');
@@ -84,6 +119,7 @@ function readProject(dir, source) {
     preview,
     isVideo,
     hasPreview: Boolean(preview),
+    sceneOptions: type === 'scene' ? readSceneOptions(meta) : [],
   };
 }
 

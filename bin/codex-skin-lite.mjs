@@ -49,6 +49,12 @@ function zoomPercent(value) {
   return n;
 }
 
+function flagValue(value) {
+  if (value === undefined) return undefined;
+  if (typeof value === 'boolean') return value;
+  return !/^(false|0|no|off)$/i.test(String(value).trim());
+}
+
 async function main() {
   const { positional, options } = parse(process.argv.slice(2));
   const command = positional[0] || 'help';
@@ -56,12 +62,12 @@ async function main() {
   if (command === 'help' || options.help) {
     console.log(`CodeX-Skin-Studio-lite
 
-  codex-skin-lite set <图片或视频> [--at 5] [--mode auto|light|dark]
+  codex-skin-lite set <图片或视频> [--at 5] [--mode auto|light|dark] [--flip-x]
                          [--glass 0.68] [--blur 16] [--scrim 0.32] [--tint #rrggbb|auto]
                          [--pan-x 50] [--pan-y 50] [--zoom 100] [--port 9335]
   codex-skin-lite launch [--port 9335] [--no-restart]
   codex-skin-lite tune   [--glass 0.68] [--blur 16] [--scrim 0.32] [--tint #rrggbb|auto] [--mode light|dark]
-                         [--pan-x 50] [--pan-y 50] [--zoom 100]
+                         [--pan-x 50] [--pan-y 50] [--zoom 100] [--flip-x|--flip-x false]
   codex-skin-lite apply  [--port 9335]
   codex-skin-lite pick   [--no-open] [--port 0]
   codex-skin-lite status
@@ -89,6 +95,7 @@ install 会创建桌面“Codex 换壁纸”快捷方式，并把桌面 Codex �
       panX: panPercent(options['pan-x']),
       panY: panPercent(options['pan-y']),
       zoom: zoomPercent(options.zoom),
+      flipX: flagValue(options['flip-x']) === true,
       port: options.port,
     });
     console.log(JSON.stringify({
@@ -97,7 +104,7 @@ install 会创建桌面“Codex 换壁纸”快捷方式，并把桌面 Codex �
       mode: result.palette.mode,
       palette: { accent: result.palette.accent, surface: result.palette.surface, ink: result.palette.ink },
       glass: result.state.glass, blur: result.state.blur, scrim: result.state.scrim,
-      panX: result.state.panX, panY: result.state.panY, zoom: result.state.zoom,
+      panX: result.state.panX, panY: result.state.panY, zoom: result.state.zoom, flipX: result.state.flipX === true,
       nativeTheme: result.native.configPath,
       injected: result.injected ? `已注入《${result.title}》` : '未运行带调试端口的 Codex',
       preset: result.preset ? { id: result.preset.id, title: result.preset.title } : null,
@@ -118,6 +125,7 @@ install 会创建桌面“Codex 换壁纸”快捷方式，并把桌面 Codex �
     if (state.panX === undefined) state.panX = 50;
     if (state.panY === undefined) state.panY = 50;
     if (state.zoom === undefined) state.zoom = 100;
+    if (options['flip-x'] !== undefined) state.flipX = flagValue(options['flip-x']) === true;
     if (options.zoom !== undefined) {
       const nextZoom = zoomPercent(options.zoom);
       if (nextZoom !== 100 && !(Number(state.aspect) > 0)) {
@@ -141,7 +149,7 @@ install 会创建桌面“Codex 换壁纸”快捷方式，并把桌面 Codex �
     if (await portOpen(state.port)) {
       injected = (await applyCss(state.port, buildCss(state))).applied;
     }
-    console.log(JSON.stringify({ glass: state.glass, blur: state.blur, scrim: state.scrim, panX: state.panX, panY: state.panY, zoom: state.zoom, mode: state.mode, tint: state.tint || state.palette?.glassTint || null, injected }, null, 2));
+    console.log(JSON.stringify({ glass: state.glass, blur: state.blur, scrim: state.scrim, panX: state.panX, panY: state.panY, zoom: state.zoom, flipX: state.flipX === true, mode: state.mode, tint: state.tint || state.palette?.glassTint || null, injected }, null, 2));
     return;
   }
 
@@ -205,7 +213,7 @@ install 会创建桌面“Codex 换壁纸”快捷方式，并把桌面 Codex �
       mode: state?.mode || null,
       palette: state?.palette || null,
       glass: state?.glass, blur: state?.blur, scrim: state?.scrim,
-      panX: state?.panX ?? 50, panY: state?.panY ?? 50, zoom: state?.zoom ?? 100,
+      panX: state?.panX ?? 50, panY: state?.panY ?? 50, zoom: state?.zoom ?? 100, flipX: state?.flipX === true,
       port: state?.port || 9335,
       portOpen: state ? await portOpen(state.port) : false,
       presets: listPresets().length,

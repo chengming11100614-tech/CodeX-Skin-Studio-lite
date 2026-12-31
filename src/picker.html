@@ -59,6 +59,13 @@
   .btn:disabled { opacity:.4; cursor:default; }
   .live-status { color:var(--muted); font-size:12px; }
   .live-status.error { color:var(--danger); }
+  .sceneoptbox { margin-top:12px; padding:10px 12px; border:1px solid var(--line); border-radius:9px; background:#15181b; }
+  .sceneopt-head { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px; margin-bottom:7px; color:#d8dadd; font-size:12px; font-weight:600; }
+  .sceneopt-head .hint { margin:0; font-weight:400; }
+  .scene-options { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px 12px; }
+  .sceneopt-row { display:flex; align-items:center; gap:7px; min-width:0; }
+  .sceneopt-row label { flex:0 1 42%; min-width:0; color:var(--muted); font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sceneopt-row select { flex:1 1 auto; min-width:0; padding:4px 6px; border:1px solid var(--line); border-radius:6px; background:#1d2024; color:#d8dadd; font-size:12px; }
   .placebox { margin-top:12px; padding:12px 14px 14px; border:1px solid var(--line); border-radius:10px; background:#16181b; }
   .placehead { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:9px; }
   .placehead .ptitle { color:#d8dadd; font-size:12px; font-weight:600; }
@@ -77,6 +84,8 @@
   }
   .codex-view[data-theme="dark"] { --mock-glass:rgba(17,19,22,.62); --mock-edge:rgba(255,255,255,.13); --mock-ink:rgba(255,255,255,.20); background-color:#0b0c0e; }
   .codex-view.dragging { cursor:grabbing; }
+  .codex-view.flipped { transform:scaleX(-1); }
+  .codex-view.flipped .codex-mock { transform:scaleX(-1); }
   .codex-mock { position:absolute; inset:0; pointer-events:none; }
   .placebox.hide-mock .codex-mock { display:none; }
   .mock-side {
@@ -189,6 +198,13 @@
         </div>
         <div class="hint" id="hint"></div>
       </div>
+      <div id="sceneoptbox" class="sceneoptbox hidden">
+        <div class="sceneopt-head">
+          <span>场景选项</span>
+          <span class="hint">读取自场景项目；同一场景的不同选项可分别截取保存为预设。修改后需重新实时运行并截取。依赖 SceneScript 的选项可勾选下方“运行 SceneScript”。</span>
+        </div>
+        <div id="scene-options" class="scene-options"></div>
+      </div>
       <div id="livebox" class="livebox hidden">
         <div class="row livebar">
           <button id="run-live" class="btn primary">实时运行</button>
@@ -196,6 +212,7 @@
           <button id="capture-live" class="btn hidden">截取当前画面</button>
           <button id="stop-live" class="btn hidden">退出实时</button>
           <button id="use-preview" class="btn hidden">使用预览图</button>
+          <label id="scene-scripts-wrap" class="check hidden" title="部分场景选项和动画由 SceneScript 驱动；勾选后重新运行场景以启用"><input id="scene-scripts" type="checkbox"> 运行 SceneScript</label>
           <span id="live-status" class="live-status"></span>
         </div>
         <div class="hint" id="live-hint"></div>
@@ -247,17 +264,19 @@
             <button id="fit-window" class="btn" type="button" title="100%：完整显示整张壁纸">适应窗口</button>
             <button id="fill-window" class="btn" type="button" title="按当前 Codex 窗口比例放大到铺满">填满窗口</button>
             <button id="pan-reset" class="btn" type="button">回到居中</button>
-            <span class="hint">缩放 100% 显示整张壁纸（最低 10%）；放大后可用位置滑杆或拖动选择裁切。缩放与位置都会随壁纸保存。</span>
+            <label class="check"><input id="flip-x" type="checkbox"> 左右反转</label>
+            <span class="hint">缩放 100% 显示整张壁纸（最低 10%）；放大后可用位置滑杆或拖动选择裁切。缩放、位置和左右反转都会随壁纸保存。</span>
           </div>
         </div>
       </div>
       <div class="row actions">
+        <button id="save-frame" class="btn hidden">仅保存当前帧为预设</button>
         <button id="apply">应用为 Codex 壁纸</button>
         <span id="status"></span>
       </div>
     </div>
     <footer>
-      <span>视频取原始帧；场景按原生分辨率截取并隐藏日期/文字层，网页在独立窗口运行。应用会自动保存预设，左上角“播放器”设置轮换列表；组件默认关闭，不常驻引擎。</span>
+      <span>视频取原始帧；场景按原生分辨率截取并隐藏日期/文字层，网页在独立窗口运行。应用或“仅保存当前帧为预设”都会保存预设；同一视频的不同帧、同一场景的不同选项会分别形成独立预设，可在左上角“播放器”里一起勾选轮换。组件默认关闭，不常驻引擎；实时预览中的 SceneScript 需手动开启。</span>
       <button id="quit">关闭选择器</button>
     </footer>
   </main>
@@ -278,7 +297,7 @@
     <div id="player-status" class="player-status"></div>
     <div id="player-message" class="player-message"></div>
     <div id="player-presets" class="player-presets"></div>
-    <p class="hint">每次应用壁纸会自动保存为预设；勾选加入列表，列表顺序就是播放顺序。只有带壁纸的桌面图标/launch 启动会轮换。</p>
+    <p class="hint">每次应用壁纸或“仅保存当前帧为预设”都会生成预设；同一视频的不同取帧、同一场景的不同选项会分别保存为独立预设。勾选加入列表，列表顺序就是播放顺序；只有带壁纸的桌面图标/launch 启动会轮换。</p>
   </div>
 </div>
 <script>
@@ -298,6 +317,11 @@ const panXVal = $('#pan-x-val');
 const panYVal = $('#pan-y-val');
 const zoomInput = $('#zoom');
 const zoomVal = $('#zoom-val');
+const flipXInput = $('#flip-x');
+const sceneOptBox = $('#sceneoptbox');
+const sceneOptionsEl = $('#scene-options');
+const sceneScriptsWrap = $('#scene-scripts-wrap');
+const sceneScriptsInput = $('#scene-scripts');
 const playerModal = $('#player-modal');
 const openPlayerBtn = $('#open-player');
 const playerEnabledInput = $('#player-enabled');
@@ -314,7 +338,9 @@ let items = [], selected = null, duration = 0, timer = null;
 let previewSeq = 0, frameSeq = 0, liveSeq = 0, liveBase = '';
 let captured = false, allowPreview = false, liveActive = false, liveReady = false, livePaused = false, applying = false, liveFailed = false;
 let liveInfo = null, capturing = false, captureSeq = 0, pendingSceneCapture = null;
-let stillReady = false, panX = 50, panY = 50, zoom = 100, panDrag = null;
+let stillReady = false, panX = 50, panY = 50, zoom = 100, flipX = false, panDrag = null;
+const sceneOptionSelection = new Map();
+let scenePropsPending = false, scenePropsPendingId = 0, scenePropsSeq = 0, scenePropsTimer = 0;
 let codexWindow = { ...DEFAULT_CODEX_WINDOW };
 let codexWindowLoaded = false, codexWindowLoading = false;
 
@@ -340,6 +366,13 @@ function formatPan(value) {
   return String(Math.round(value * 10) / 10);
 }
 
+function applyBackgroundPosition() {
+  // Match the injected CSS: when mirrored, invert the CSS position so the
+  // slider (and dragging) still mean left/right of the visible image.
+  const x = flipX ? 100 - panX : panX;
+  codexView.style.backgroundPosition = `${x}% ${panY}%`;
+}
+
 function setPan(x, y) {
   panX = clampPan(x);
   panY = clampPan(y);
@@ -347,7 +380,155 @@ function setPan(x, y) {
   panYInput.value = String(panY);
   panXVal.textContent = formatPan(panX) + '%';
   panYVal.textContent = formatPan(panY) + '%';
-  codexView.style.backgroundPosition = `${panX}% ${panY}%`;
+  applyBackgroundPosition();
+}
+
+function setFlipX(value) {
+  flipX = value === true;
+  flipXInput.checked = flipX;
+  codexView.classList.toggle('flipped', flipX);
+  applyBackgroundPosition();
+}
+
+function sameSceneValue(a, b) {
+  return String(a) === String(b);
+}
+
+function sceneOptionDefaultIndex(prop) {
+  const index = (prop.options || []).findIndex((option) => sameSceneValue(option.value, prop.value));
+  return index >= 0 ? index : 0;
+}
+
+function sceneOptionIndex(prop) {
+  const index = sceneOptionSelection.get(prop.key);
+  return Number.isInteger(index) && index >= 0 && index < (prop.options || []).length
+    ? index : sceneOptionDefaultIndex(prop);
+}
+
+function sceneOptionSelected(prop) {
+  return (prop.options || [])[sceneOptionIndex(prop)];
+}
+
+function renderSceneOptions(it) {
+  sceneOptionsEl.textContent = '';
+  sceneOptionSelection.clear();
+  const options = it && it.type === 'scene' && Array.isArray(it.sceneOptions) ? it.sceneOptions : [];
+  sceneOptBox.classList.toggle('hidden', options.length === 0);
+  const ordered = options.slice().sort((a, b) => {
+    const aTime = sceneLooksTimeLike(a?.label) || (Array.isArray(a?.options) && a.options.some((o) => sceneLooksTimeLike(o?.label)));
+    const bTime = sceneLooksTimeLike(b?.label) || (Array.isArray(b?.options) && b.options.some((o) => sceneLooksTimeLike(o?.label)));
+    return Number(bTime) - Number(aTime);
+  });
+  for (const prop of ordered) {
+    if (!prop || typeof prop.key !== 'string' || !Array.isArray(prop.options) || !prop.options.length) continue;
+    sceneOptionSelection.set(prop.key, sceneOptionDefaultIndex(prop));
+    const row = document.createElement('div');
+    row.className = 'sceneopt-row';
+    const label = document.createElement('label');
+    label.textContent = prop.label || prop.key;
+    label.title = prop.label || prop.key;
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', prop.label || prop.key);
+    prop.options.forEach((option, index) => {
+      const node = document.createElement('option');
+      node.value = String(index);
+      node.textContent = option.label || String(option.value ?? '');
+      select.appendChild(node);
+    });
+    select.value = String(sceneOptionIndex(prop));
+    select.addEventListener('change', () => {
+      sceneOptionSelection.set(prop.key, select.selectedIndex);
+      onSceneOptionChanged();
+    });
+    row.append(label, select);
+    sceneOptionsEl.appendChild(row);
+  }
+  if (!sceneOptionsEl.children.length) sceneOptBox.classList.add('hidden');
+}
+
+function sceneLooksTimeLike(value) {
+  const text = String(value || '').trim();
+  if (!text) return false;
+  if (/^(?:早|中|晚|晨|夜|昼|日|暮)$/.test(text)) return true;
+  return /(早中晚|早上|早晨|清晨|上午|中午|午后|下午|傍晚|黄昏|晚上|夜晚|深夜|凌晨|日出|日落|白天|黑夜|昼夜|黎明|时段|时刻|time\s*of\s*day|daytime|nighttime|day\s*\/\s*night|morning|noon|midday|afternoon|evening|night|dawn|dusk|sunrise|sunset)/i.test(text);
+}
+
+function sceneVariantLabel() {
+  if (!selected || selected.type !== 'scene') return '';
+  const labels = [];
+  for (const prop of selected.sceneOptions || []) {
+    if (!prop || !Array.isArray(prop.options) || !prop.options.length) continue;
+    const index = sceneOptionIndex(prop);
+    const defaultIndex = sceneOptionDefaultIndex(prop);
+    const option = prop.options[index];
+    if (!option) continue;
+    const propLabel = String(prop.label || prop.key || '').trim();
+    let label = String(option.label || option.value || '').trim();
+    if (!label) continue;
+    const propTime = sceneLooksTimeLike(propLabel);
+    const timeOptions = propTime || prop.options.some((item) => sceneLooksTimeLike(item.label));
+    if (index === defaultIndex && !timeOptions) continue;
+    if (propTime && !sceneLooksTimeLike(label)) label = `${propLabel}: ${label}`;
+    if (!labels.includes(label)) labels.push(label);
+  }
+  return labels.join(' / ');
+}
+
+function currentSceneProperties() {
+  const values = {};
+  if (!selected || selected.type !== 'scene') return values;
+  for (const prop of selected.sceneOptions || []) {
+    if (!prop || typeof prop.key !== 'string' || !Array.isArray(prop.options) || !prop.options.length) continue;
+    const option = sceneOptionSelected(prop);
+    if (option) values[prop.key] = option.value;
+  }
+  return values;
+}
+
+function onSceneOptionChanged() {
+  if (!selected || selected.type !== 'scene') return;
+  const hadStill = captured || allowPreview;
+  captured = false;
+  allowPreview = false;
+  if (liveActive) {
+    if (liveReady) sendSceneProperties();
+    else {
+      syncLiveUi();
+      setLiveStatus('场景选项已更新，等场景就绪后会自动应用。');
+    }
+    updateApplyState();
+    return;
+  }
+  if (hadStill) showStatic();
+  $('#note').classList.remove('hidden');
+  $('#note').textContent = '场景选项已改变；请重新实时运行并截取当前画面后再应用。之前已经保存的预设仍然保留。';
+  updateApplyState();
+  setLiveStatus('场景选项已改变，请重新运行并截取。');
+  syncLiveUi();
+}
+
+function sendSceneProperties() {
+  if (!selected || selected.type !== 'scene' || !liveActive || !liveframe.contentWindow) return;
+  const properties = currentSceneProperties();
+  if (!Object.keys(properties).length) return;
+  const requestId = ++scenePropsSeq;
+  scenePropsPendingId = requestId;
+  scenePropsPending = true;
+  clearTimeout(scenePropsTimer);
+  scenePropsTimer = setTimeout(() => {
+    if (scenePropsPendingId !== requestId) return;
+    scenePropsPending = false;
+    scenePropsPendingId = 0;
+    syncLiveUi();
+  }, 2500);
+  try {
+    liveframe.contentWindow.postMessage({ source: 'codex-skin-lite-picker', type: 'set-properties', properties, requestId }, '*');
+  } catch (e) {
+    clearTimeout(scenePropsTimer);
+    scenePropsPending = false;
+    scenePropsPendingId = 0;
+  }
+  syncLiveUi();
 }
 
 function imageAspect() {
@@ -567,6 +748,7 @@ function renderPlayerPanel() {
     if (date) bits.push(date);
     bits.push(`缩放 ${Math.round(Number(preset.zoom ?? 100))}%`);
     bits.push(`位置 ${Math.round(Number(preset.panX) || 0)}% / ${Math.round(Number(preset.panY) || 0)}%`);
+    if (preset.flipX === true) bits.push('左右反转');
     const title = escapeHtml(preset.title || '未命名壁纸');
     return `<div class="preset-row${included ? ' included' : ''}" data-id="${escapeHtml(preset.id)}">
       <label class="preset-check"><input type="checkbox" data-player-action="toggle"${included ? ' checked' : ''} aria-label="加入播放列表：${title}"></label>
@@ -710,7 +892,7 @@ async function deletePlayerPreset(id, title) {
 }
 
 function baseNote(it) {
-  if (it.type === 'scene') return '场景可实时运行（WebWallGL）。SceneScript、粒子、日期/时钟/文字层和布尔组件默认关闭；截取使用场景原生分辨率，挑好状态后先暂停再截取。实时渲染失败时可使用预览图。';
+  if (it.type === 'scene') return '场景可实时运行（WebWallGL）。SceneScript 默认关闭、可勾选运行；粒子、日期/时钟/文字层和布尔组件关闭；截取使用场景原生分辨率，挑好状态后先暂停再截取。实时渲染失败时可使用预览图。';
   if (it.type === 'web') return '网页项目会在独立本地窗口中运行，可交互。挑好状态后点“截取当前画面”（按 2 倍分辨率截取）；网页本身无法暂停，截取即定格。失败时可使用预览图。';
   return '该类项目不支持实时运行，只能使用项目预览图。';
 }
@@ -762,7 +944,10 @@ function setLiveStatus(text, error = false) {
 }
 
 function updateApplyState() {
+  const saveFrame = $('#save-frame');
   $('#apply').disabled = applying || !selected || (!selected.isVideo && !captured && !allowPreview);
+  saveFrame.classList.toggle('hidden', !(selected && selected.isVideo));
+  saveFrame.disabled = applying;
 }
 
 function syncLiveUi() {
@@ -773,11 +958,13 @@ function syncLiveUi() {
   $('#run-live').disabled = !liveBase;
   $('#stop-live').classList.toggle('hidden', !liveActive);
   $('#capture-live').classList.toggle('hidden', !liveActive);
-  $('#capture-live').disabled = capturing || !liveReady;
+  $('#capture-live').disabled = capturing || !liveReady || scenePropsPending;
   $('#capture-live').textContent = capturing ? '正在截取…' : '截取当前画面';
   const scene = Boolean(selected && selected.type === 'scene');
+  sceneScriptsWrap.classList.toggle('hidden', !scene);
+  sceneScriptsInput.disabled = capturing;
   $('#pause-live').classList.toggle('hidden', !(liveActive && scene));
-  $('#pause-live').disabled = capturing || !liveReady;
+  $('#pause-live').disabled = capturing || !liveReady || scenePropsPending;
   $('#pause-live').textContent = livePaused ? '继续' : '暂停';
   $('#use-preview').classList.toggle('hidden', !nonVideo);
   $('#use-preview').disabled = !(selected && selected.hasPreview);
@@ -786,7 +973,7 @@ function syncLiveUi() {
   if (selected.type === 'scene') {
     const native = liveInfo && Number(liveInfo.width) > 0 && Number(liveInfo.height) > 0
       ? `（原生 ${liveInfo.width}×${liveInfo.height}）` : '';
-    $('#live-hint').textContent = `场景由 WebWallGL 实时渲染${native}；SceneScript、粒子、日期/时钟/文字层和布尔组件默认关闭，截取使用原生分辨率。`;
+    $('#live-hint').textContent = `场景由 WebWallGL 实时渲染${native}；SceneScript 默认关闭、可勾选运行；粒子、日期/时钟/文字层和布尔组件关闭；场景下拉选项会读取并应用，截取使用原生分辨率。`;
   } else {
     $('#live-hint').textContent = '网页壁纸可以点击、拖动等交互；按 2 倍分辨率截取当前画面。';
   }
@@ -803,6 +990,9 @@ function stopLiveFrame() {
   liveInfo = null;
   capturing = false;
   stillReady = false;
+  clearTimeout(scenePropsTimer);
+  scenePropsPending = false;
+  scenePropsPendingId = 0;
   resetStageAspect();
   try { liveframe.onload = null; liveframe.src = 'about:blank'; } catch (e) {}
   liveframe.classList.add('hidden');
@@ -847,8 +1037,10 @@ function select(it) {
   applying = false;
   stillReady = false;
   codexWindowLoaded = false;
+  setFlipX(false);
   setPan(50, 50);
   setZoom(100);
+  renderSceneOptions(it);
   updatePlaceUi();
   previewSeq++;
   frameSeq++;
@@ -893,7 +1085,7 @@ function select(it) {
       $('#slider').value = String(initial);
       $('#sec').value = initial.toFixed(1);
       $('#sec').max = String(duration || '');
-      $('#note').textContent = duration ? '拖动滑块选择要固定的那一帧；应用后 Codex 里显示的就是它。' : '无法读取视频时长，仍可手动输入秒数尝试。';
+      $('#note').textContent = duration ? '拖动滑块选择要固定的那一帧。可用“仅保存当前帧为预设”先收集多帧（不切换当前壁纸），也可“应用”并固定这一帧；每次保存/应用都会生成带秒数的独立预设。' : '无法读取视频时长，仍可手动输入秒数尝试。';
       $('#note').classList.remove('hidden');
       $('#timebox').classList.remove('hidden');
       $('#hint').textContent = `时长 ${duration.toFixed(1)} 秒`;
@@ -961,7 +1153,8 @@ function runLive() {
       syncLiveUi();
     }
   };
-  liveframe.src = `${liveBase}/${selected.livePath}`;
+  const scriptsQuery = selected.type === 'scene' && sceneScriptsInput.checked ? '?scripts=1' : '';
+  liveframe.src = `${liveBase}/${selected.livePath}${scriptsQuery}`;
   updateApplyState();
   syncLiveUi();
   setTimeout(() => {
@@ -972,9 +1165,11 @@ function runLive() {
 }
 
 async function captureLive() {
-  if (!selected || !liveActive || !liveReady || capturing) return;
+  if (!selected || !liveActive || !liveReady || scenePropsPending || capturing) return;
   const seq = liveSeq;
   const type = selected.type;
+  const variantLabel = type === 'scene' ? sceneVariantLabel() : '';
+  const captureFlipX = flipX;
   const rect = liveframe.getBoundingClientRect();
   if (type === 'web' && (!(rect.width > 0) || !(rect.height > 0))) {
     setLiveStatus('预览区域为空，无法截取。', true);
@@ -988,10 +1183,11 @@ async function captureLive() {
     let sizeText = '';
     let presetSaved = false;
     let presetError = '';
+    let presetTitle = '';
     if (type === 'scene') {
       const shot = await requestSceneCapture();
       if (seq !== liveSeq) return;
-      const res = await fetch(api('api/live-capture-upload', `&id=${encodeURIComponent(selected.id)}&panX=${encodeURIComponent(panX)}&panY=${encodeURIComponent(panY)}&zoom=${encodeURIComponent(zoom)}`), {
+      const res = await fetch(api('api/live-capture-upload', `&id=${encodeURIComponent(selected.id)}&panX=${encodeURIComponent(panX)}&panY=${encodeURIComponent(panY)}&zoom=${encodeURIComponent(zoom)}&flipX=${captureFlipX ? 1 : 0}&variantLabel=${encodeURIComponent(variantLabel)}`), {
         method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: shot.buffer,
       });
       const body = await res.json().catch(() => ({}));
@@ -999,22 +1195,27 @@ async function captureLive() {
       sizeText = `${shot.width}×${shot.height}`;
       presetSaved = Boolean(body.preset);
       presetError = body.presetError || '';
+      presetTitle = body.preset?.title || '';
     } else {
       const res = await fetch(api('api/live-capture'), {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ id: selected.id, rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height }, panX, panY, zoom }),
+        body: JSON.stringify({
+          id: selected.id, rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
+          panX, panY, zoom, flipX: captureFlipX, variantLabel,
+        }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
       presetSaved = Boolean(body.preset);
       presetError = body.presetError || '';
+      presetTitle = body.preset?.title || '';
     }
     if (seq !== liveSeq) return;
     captured = true;
     allowPreview = false;
     selected.hasCapture = true;
     stopLiveFrame();
-    const presetNote = presetSaved ? '，并已自动保存为预设' : presetError ? `，但预设保存失败：${presetError}` : '';
+    const presetNote = presetSaved ? `，并已自动保存为预设${presetTitle ? `《${presetTitle}》` : ''}` : presetError ? `，但预设保存失败：${presetError}` : '';
     $('#note').textContent = type === 'scene'
       ? `已按 ${sizeText} 原分辨率截取，日期/时钟/文字层已关闭${presetNote}；点“应用为 Codex 壁纸”可用当前缩放和位置更新该预设，也可以重新实时运行再截取。`
       : `已截取当前画面（2 倍分辨率）${presetNote}；点“应用为 Codex 壁纸”可用当前缩放和位置更新该预设，也可以重新实时运行再截取。`;
@@ -1050,6 +1251,19 @@ function usePreview() {
 }
 
 $('#run-live').addEventListener('click', runLive);
+sceneScriptsInput.addEventListener('change', () => {
+  if (!selected || selected.type !== 'scene') return;
+  if (liveActive) {
+    runLive();
+    setLiveStatus(sceneScriptsInput.checked
+      ? '正在重新运行场景并启用 SceneScript…'
+      : '正在重新运行场景并关闭 SceneScript…');
+  } else {
+    setLiveStatus(sceneScriptsInput.checked
+      ? '已启用 SceneScript；下次实时运行生效。'
+      : '已关闭 SceneScript；下次实时运行生效。');
+  }
+});
 $('#capture-live').addEventListener('click', captureLive);
 $('#stop-live').addEventListener('click', () => {
   stopLiveFrame();
@@ -1088,6 +1302,9 @@ window.addEventListener('message', (event) => {
     }
   } else if (data.type === 'loading') {
     liveReady = false;
+    clearTimeout(scenePropsTimer);
+    scenePropsPending = false;
+    scenePropsPendingId = 0;
     liveInfo = null;
     resetStageAspect();
     $('#spinner').classList.remove('hidden');
@@ -1112,11 +1329,36 @@ window.addEventListener('message', (event) => {
     const extras = [];
     if (data.captureWidth && data.captureHeight) extras.push(`原生 ${data.captureWidth}×${data.captureHeight}`);
     if (Number(data.textLayers) > 0) extras.push(`已隐藏 ${data.textLayers} 个文字层`);
-    setLiveStatus('场景运行中' + (extras.length ? `（${extras.join('，')}）` : '') + '。可点“暂停”定格，再截取当前画面。');
+    const summary = '场景运行中' + (extras.length ? `（${extras.join('，')}）` : '');
+    if (selected && selected.type === 'scene' && Array.isArray(selected.sceneOptions) && selected.sceneOptions.length) {
+      sendSceneProperties();
+      setLiveStatus(`${summary}，正在应用场景选项…`);
+    } else {
+      setLiveStatus(`${summary}。可点“暂停”定格，再截取当前画面。`);
+    }
+    syncLiveUi();
+  } else if (data.type === 'properties') {
+    if (Number(data.requestId) !== scenePropsPendingId) return;
+    clearTimeout(scenePropsTimer);
+    scenePropsPending = false;
+    scenePropsPendingId = 0;
+    liveReady = true;
+    setLiveStatus('场景选项已应用，可点“暂停”定格，再截取当前画面。');
+    syncLiveUi();
+  } else if (data.type === 'properties-error') {
+    if (Number(data.requestId) !== scenePropsPendingId) return;
+    clearTimeout(scenePropsTimer);
+    scenePropsPending = false;
+    scenePropsPendingId = 0;
+    liveReady = false;
+    setLiveStatus('场景选项应用失败：' + (data.message || '未知错误') + '；请重新运行场景。', true);
     syncLiveUi();
   } else if (data.type === 'error') {
     liveFailed = true;
     liveReady = false;
+    clearTimeout(scenePropsTimer);
+    scenePropsPending = false;
+    scenePropsPendingId = 0;
     $('#spinner').classList.add('hidden');
     setLiveStatus('实时运行失败：' + (data.message || '未知错误') + '；可退出实时并使用预览图。', true);
     syncLiveUi();
@@ -1145,6 +1387,7 @@ $('#fill-window').addEventListener('click', () => {
   setZoom(Math.ceil(Math.max(W / fitWidth, H / fitHeight) * 100));
 });
 $('#pan-reset').addEventListener('click', () => setPan(50, 50));
+flipXInput.addEventListener('change', (e) => setFlipX(e.target.checked));
 $('#toggle-mock').addEventListener('change', (e) => placeBox.classList.toggle('hide-mock', !e.target.checked));
 $('#refresh-window').addEventListener('click', () => refreshCodexWindow());
 
@@ -1240,6 +1483,32 @@ window.addEventListener('focus', () => {
 });
 window.addEventListener('resize', () => applyCodexWindow());
 
+$('#save-frame').addEventListener('click', async () => {
+  if (!selected || !selected.isVideo) return;
+  const at = Number($('#sec').value);
+  if (!Number.isFinite(at)) { $('#status').textContent = '请填写正确的秒数。'; return; }
+  applying = true;
+  updateApplyState();
+  $('#status').textContent = '正在保存这一帧为预设…';
+  try {
+    const res = await fetch(api('api/save-frame'), {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: selected.id, at, panX, panY, zoom, flipX }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+    const title = body.preset?.title || '';
+    $('#status').textContent = body.preset?.created === false
+      ? `这一帧已有预设《${title}》，已更新缩放、位置或反转；当前壁纸未改变。`
+      : `已保存为预设《${title}》；当前壁纸未改变，可在“播放器”里加入列表。`;
+  } catch (e) {
+    $('#status').textContent = '保存预设失败：' + e.message;
+  } finally {
+    applying = false;
+    updateApplyState();
+  }
+});
+
 $('#apply').addEventListener('click', async () => {
   if (!selected) return;
   const at = selected.isVideo ? Number($('#sec').value) : undefined;
@@ -1250,7 +1519,10 @@ $('#apply').addEventListener('click', async () => {
   try {
     const res = await fetch(api('api/apply'), {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id: selected.id, at, allowPreview, panX, panY, zoom }),
+      body: JSON.stringify({
+        id: selected.id, at, allowPreview, panX, panY, zoom, flipX,
+        variantLabel: selected.type === 'scene' && !allowPreview ? sceneVariantLabel() : '',
+      }),
     });
     const body = await res.json();
     if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);

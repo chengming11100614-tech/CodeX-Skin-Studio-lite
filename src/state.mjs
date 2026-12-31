@@ -15,6 +15,7 @@ export const DEFAULTS = {
   panX: 50,
   panY: 50,
   zoom: 100,
+  flipX: false,
   port: 9335,
 };
 

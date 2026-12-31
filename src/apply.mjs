@@ -3,7 +3,7 @@ import { applyNativeTheme } from './codex-config.mjs';
 import { buildCss } from './css.mjs';
 import { imageAspect, setWallpaper } from './frame.mjs';
 import { analyze } from './palette.mjs';
-import { savePresetFromState } from './presets.mjs';
+import { composePresetTitle, savePresetFromState, videoFrameLabel } from './presets.mjs';
 import { DEFAULTS, clampPercent, clampZoom, loadState, saveState } from './state.mjs';
 
 /**
@@ -28,6 +28,7 @@ export async function applyWallpaper(input, options = {}) {
     panX: clampPercent(options.panX, 50),
     panY: clampPercent(options.panY, 50),
     zoom: clampZoom(options.zoom, 100),
+    flipX: options.flipX === true,
     aspect: imageAspect(frame.image) || undefined,
     port: options.port === undefined ? state.port : Number(options.port),
     updatedAt: new Date().toISOString(),
@@ -43,8 +44,13 @@ export async function applyWallpaper(input, options = {}) {
   let presetError = null;
   if (options.savePreset !== false) {
     try {
+      // Different frames of one video, and different scene options, are
+      // visible variants of the same source. Keep those labels in the title
+      // so each still is identifiable when building a player loop.
+      const frameLabel = frame.at === null || frame.at === undefined ? '' : videoFrameLabel(frame.at);
+      const baseTitle = options.presetTitle || frame.source;
       const saved = savePresetFromState(state, {
-        title: options.presetTitle,
+        title: composePresetTitle(baseTitle, options.presetVariant, frameLabel),
         kind: options.presetKind || (frame.at === null ? 'image' : 'video'),
       });
       preset = saved.preset;

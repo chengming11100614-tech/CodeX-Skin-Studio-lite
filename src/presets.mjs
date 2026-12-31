@@ -66,13 +66,28 @@ function presetTitle(value, fallback) {
   return String(value || fallback || '未命名壁纸').trim().slice(0, 160) || '未命名壁纸';
 }
 
+/** Label a video timestamp the same way for apply and save-only presets. */
+export function videoFrameLabel(value) {
+  if (value === null || value === undefined || value === '') return '';
+  const n = Number(value);
+  return Number.isFinite(n) ? `${n.toFixed(1)} 秒` : '';
+}
+
+/** Join the source title and optional variant labels into one display title. */
+export function composePresetTitle(base, ...parts) {
+  return [base, ...parts]
+    .map((part) => (part === null || part === undefined ? '' : String(part).trim()))
+    .filter(Boolean)
+    .join(' · ');
+}
+
 function presetAt(value) {
   if (value === null || value === undefined || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 }
 
-function buildManifest({ id, existing, imageHash, title, source, kind, at, palette, baseState, tint, panX, panY, zoom, aspect }) {
+function buildManifest({ id, existing, imageHash, title, source, kind, at, palette, baseState, tint, panX, panY, zoom, flipX, aspect }) {
   const base = { ...DEFAULTS, ...(baseState || {}) };
   const ratio = Number(aspect);
   const now = new Date().toISOString();
@@ -95,6 +110,7 @@ function buildManifest({ id, existing, imageHash, title, source, kind, at, palet
     panX: clampPercent(panX, 50),
     panY: clampPercent(panY, 50),
     zoom: clampZoom(zoom, 100),
+    flipX: flipX === undefined ? base.flipX === true : flipX === true,
     ...(Number.isFinite(ratio) && ratio > 0 ? { aspect: ratio } : {}),
   };
 }
@@ -127,6 +143,7 @@ export function savePresetFromState(state, options = {}) {
     panX: state.panX,
     panY: state.panY,
     zoom: state.zoom,
+    flipX: state.flipX === true,
     aspect: state.aspect || imageAspect(imageFile),
   });
   const dir = join(PRESETS_DIR, id);
@@ -138,19 +155,24 @@ export function savePresetFromState(state, options = {}) {
 }
 
 /**
- * Create a preset directly from a captured frame before it is applied. The
- * image goes through the same full/inject conversion as setWallpaper so its
- * hash matches the later apply of the same capture (which then updates this
- * preset with the final pan/style instead of making a duplicate).
+ * Create a preset directly from an image or a video frame before it is shown
+ * in Codex. The input goes through the same full/inject conversion as
+ * setWallpaper so its hash matches a later apply of the same capture/frame
+ * (which then updates this preset with the final pan/style instead of making
+ * a duplicate).
  */
 export function savePresetFromImage(input, options = {}) {
-  if (!input || !existsSync(input)) throw new Error('找不到要保存为预设的图像。');
+  if (!input || !existsSync(input)) throw new Error('找不到要保存为预设的图像或视频。');
   const staging = join(PRESETS_DIR, `.stage-${process.pid}-${randomBytes(4).toString('hex')}`);
   mkdirSync(staging, { recursive: true });
   try {
     const fullStaging = join(staging, IMAGE_NAME);
     const injectStaging = join(staging, INJECT_NAME);
-    const info = renderWallpaperFiles(input, { full: fullStaging, inject: injectStaging });
+    const info = renderWallpaperFiles(input, {
+      at: options.at === undefined ? 3 : Number(options.at),
+      full: fullStaging,
+      inject: injectStaging,
+    });
     const imageHash = createHash('sha256').update(readFileSync(fullStaging)).digest('hex');
     const existing = options.dedupe === false ? null : listPresets().find((preset) => preset.imageHash === imageHash);
     const id = existing?.id || choosePresetId();
@@ -162,6 +184,9 @@ export function savePresetFromImage(input, options = {}) {
     const aspect = imageAspect(fullStaging);
     const baseState = options.baseState || loadState() || {};
     const zoom = options.zoom === undefined || options.zoom === null || options.zoom === '' ? baseState.zoom : options.zoom;
+    const flipX = options.flipX === undefined || options.flipX === null || options.flipX === ''
+      ? baseState.flipX === true
+      : options.flipX === true || options.flipX === 'true' || options.flipX === 1 || options.flipX === '1';
     const manifest = buildManifest({
       id,
       existing,
@@ -169,13 +194,14 @@ export function savePresetFromImage(input, options = {}) {
       title: options.title,
       source: info.source || basename(input),
       kind: options.kind,
-      at: null,
+      at: info.at,
       palette,
       baseState,
       tint: null,
       panX: options.panX === undefined || options.panX === null || options.panX === '' ? baseState.panX : options.panX,
       panY: options.panY === undefined || options.panY === null || options.panY === '' ? baseState.panY : options.panY,
       zoom,
+      flipX,
       aspect,
     });
     writeFileSync(join(dir, MANIFEST_NAME), JSON.stringify(manifest, null, 2) + '\n');
@@ -223,6 +249,7 @@ export function applyPresetToState(state, preset) {
     panX: clampPercent(preset.panX, 50),
     panY: clampPercent(preset.panY, 50),
     zoom,
+    flipX: preset.flipX === true,
     aspect: aspect > 0 ? aspect : undefined,
     activePreset: preset.id,
     updatedAt: new Date().toISOString(),

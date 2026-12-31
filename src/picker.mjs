@@ -9,7 +9,8 @@ import { CdpPage, listPages } from './cdp.mjs';
 import { findFfmpeg } from './paths.mjs';
 import { DATA_DIR } from './paths.mjs';
 import {
-  activatePreset, deletePreset, getPreset, listPresets, normalizePlayer, resetPlayerProgress, savePresetFromImage, updatePlayerConfig,
+  activatePreset, composePresetTitle, deletePreset, getPreset, listPresets, normalizePlayer, resetPlayerProgress,
+  savePresetFromImage, updatePlayerConfig, videoFrameLabel,
 } from './presets.mjs';
 import { loadState } from './state.mjs';
 import { durationOf, scanLibrary } from './we-library.mjs';
@@ -206,8 +207,9 @@ export async function startPicker(argv = []) {
         return;
       }
       if (req.method === 'GET' && url.pathname === '/api/library') {
-        const rows = [...byId.values()].map(({ id, title, type, author, source, isVideo, hasPreview }) => ({
+        const rows = [...byId.values()].map(({ id, title, type, author, source, isVideo, hasPreview, sceneOptions }) => ({
           id, title, type, author, source, isVideo, hasPreview,
+          sceneOptions: Array.isArray(sceneOptions) ? sceneOptions : [],
           livePath: type === 'scene' ? `scene/${id}/` : (type === 'web' ? `web/${id}/` : null),
           hasCapture: !isVideo && existsSync(liveCapturePath(id)),
         }));
@@ -231,6 +233,7 @@ export async function startPicker(argv = []) {
           panX: preset.panX ?? 50,
           panY: preset.panY ?? 50,
           zoom: preset.zoom ?? 100,
+          flipX: preset.flipX === true,
           mode: preset.mode || 'light',
         }));
         return sendJson(res, 200, {
@@ -273,6 +276,7 @@ export async function startPicker(argv = []) {
         if (!item) return sendJson(res, 404, { error: '未找到壁纸' });
         return sendJson(res, 200, {
           id: item.id, title: item.title, type: item.type, isVideo: item.isVideo, hasPreview: item.hasPreview,
+          sceneOptions: item.sceneOptions || [],
           duration: getDuration(item), hasCapture: !item.isVideo && existsSync(liveCapturePath(item.id)),
         });
       }
@@ -320,12 +324,14 @@ export async function startPicker(argv = []) {
         let preset = null;
         let presetError = null;
         try {
+          const flipParam = url.searchParams.get('flipX');
           const saved = savePresetFromImage(out, {
-            title: selected.title,
+            title: composePresetTitle(selected.title, url.searchParams.get('variantLabel')),
             kind: selected.type,
             panX: url.searchParams.get('panX'),
             panY: url.searchParams.get('panY'),
             zoom: url.searchParams.get('zoom'),
+            flipX: flipParam === null ? undefined : ['1', 'true'].includes(flipParam.toLowerCase()),
             baseState: loadState() || undefined,
           });
           preset = { id: saved.preset.id, title: saved.preset.title, created: saved.created };
@@ -333,6 +339,36 @@ export async function startPicker(argv = []) {
           presetError = error.message;
         }
         return sendJson(res, 200, { ok: true, bytes: bytes.length, preset, presetError });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/save-frame') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        const selected = byId.get(body.id);
+        if (!selected) return sendJson(res, 404, { error: '未找到壁纸' });
+        if (!selected.isVideo) return sendJson(res, 400, { error: '只有视频支持仅保存取帧为预设' });
+        if (!selected.file || !existsSync(selected.file)) return sendJson(res, 409, { error: '视频文件不存在' });
+        let at = Number(body.at);
+        if (!Number.isFinite(at)) return sendJson(res, 400, { error: '缺少截帧时间' });
+        const duration = getDuration(selected);
+        at = Math.max(0, Math.min(at, duration ? Math.max(0, duration - 0.05) : at));
+        try {
+          const saved = savePresetFromImage(selected.file, {
+            title: composePresetTitle(selected.title, videoFrameLabel(at)),
+            kind: 'video',
+            at,
+            panX: body.panX,
+            panY: body.panY,
+            zoom: body.zoom,
+            flipX: body.flipX === true,
+            baseState: loadState() || undefined,
+          });
+          return sendJson(res, 200, {
+            ok: true,
+            at,
+            preset: { id: saved.preset.id, title: saved.preset.title, created: saved.created },
+          });
+        } catch (error) {
+          return sendJson(res, 500, { error: `保存取帧预设失败：${error.message}` });
+        }
       }
       if (req.method === 'POST' && url.pathname === '/api/live-capture') {
         const body = JSON.parse((await readBody(req)) || '{}');
@@ -356,11 +392,12 @@ export async function startPicker(argv = []) {
         let presetError = null;
         try {
           const saved = savePresetFromImage(out, {
-            title: selected.title,
+            title: composePresetTitle(selected.title, body.variantLabel),
             kind: selected.type,
             panX: body.panX,
             panY: body.panY,
             zoom: body.zoom,
+            flipX: body.flipX === true,
             baseState: loadState() || undefined,
           });
           preset = { id: saved.preset.id, title: saved.preset.title, created: saved.created };
@@ -403,7 +440,8 @@ export async function startPicker(argv = []) {
         }
         const presetKind = selected.isVideo ? 'video' : (sourceKind === 'capture' ? selected.type : 'preview');
         const result = await applyWallpaper(source, {
-          at, panX: body.panX, panY: body.panY, zoom: body.zoom, presetTitle: selected.title, presetKind,
+          at, panX: body.panX, panY: body.panY, zoom: body.zoom, flipX: body.flipX === true,
+          presetTitle: selected.title, presetKind, presetVariant: sourceKind === 'capture' ? body.variantLabel : '',
         });
         const kindNote = selected.isVideo ? `（第 ${Number(at).toFixed(1)} 秒）` : sourceKind === 'capture' ? '（实时截取画面）' : '（项目预览图）';
         const presetNote = result.preset

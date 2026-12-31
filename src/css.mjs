@@ -23,6 +23,11 @@ export function buildCss(state) {
   const panX = clampPercent(state.panX, 50);
   const panY = clampPercent(state.panY, 50);
   const zoom = clampZoom(state.zoom, 100);
+  const flipX = state.flipX === true;
+  // The CSS layer is mirrored around the viewport centre. Invert its
+  // background-position too, so 0% still means "left of the visible image"
+  // and the position slider/drag keep the same visual meaning after flipping.
+  const backgroundX = flipX ? 100 - panX : panX;
   const aspect = Number(state.aspect);
   // 100% = contain (the whole wallpaper fits). For other zoom levels, compute
   // the width from the viewport and the saved image aspect; `auto` keeps the
@@ -55,7 +60,8 @@ body::before {
   background-image: url("data:image/jpeg;base64,${image}");
   background-size: ${backgroundSize};
   background-repeat: no-repeat;
-  background-position: ${panX.toFixed(2)}% ${panY.toFixed(2)}%;
+  background-position: ${backgroundX.toFixed(2)}% ${panY.toFixed(2)}%;
+  transform: ${flipX ? 'scaleX(-1)' : 'none'};
 }
 body::after {
   content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
